@@ -128,6 +128,24 @@ impl SessionReview {
     }
 }
 
+/// The absolute path of a changed file or folder listed relative to the session's root folder. One
+/// of another folder of the project climbs out of `root` (`../lib/new`), or is absolute when the
+/// folder is on another Windows drive.
+pub fn changed_path(root: &str, path: &str) -> Option<String> {
+    if opencode_kit::path::is_absolute(path) {
+        return (!path.contains('\0')).then(|| path.to_owned());
+    }
+    let (mut base, mut rel) = (opencode_kit::path::trim(root), path);
+    while let Some(rest) = rel.strip_prefix("../") {
+        let up = opencode_kit::path::parent(base);
+        if up.is_empty() || up == base {
+            return None;
+        }
+        (base, rel) = (up, rest);
+    }
+    join_untracked_subdir(base, rel)
+}
+
 /// Joins a relative untracked folder path beneath `root`, preserving `root`'s separator style
 /// while rejecting empty or whitespace-only roots, null bytes, absolute/drive-prefixed paths,
 /// empty segments, and `.` / `..` traversal segments.
@@ -209,7 +227,7 @@ pub(crate) fn reopen_expanded(host: &mut dyn ReviewHost) -> bool {
 pub fn expand_folder(host: &mut dyn ReviewHost, sid: &str, path: &str, open: bool) {
     let live_base = host.live_server().map(|s| s.base.clone());
     let token = host.server_jobs_token();
-    let resolved_dir = (open
+    let resolved = (open
         && host
             .review()
             .session_for(sid, live_base.as_deref())
@@ -217,7 +235,7 @@ pub fn expand_folder(host: &mut dyn ReviewHost, sid: &str, path: &str, open: boo
         && live_base.is_some())
     .then(|| host.session_project_root(sid))
     .flatten()
-    .and_then(|root| join_untracked_subdir(&root, path));
+    .and_then(|root| changed_path(&root, path).map(|dir| (dir, root)));
     let request = {
         let Some(sr) = host.review_mut().session_for_mut(sid, live_base.as_deref()) else { return };
         sr.tree.set_expanded(path, open);
@@ -226,11 +244,11 @@ pub fn expand_folder(host: &mut dyn ReviewHost, sid: &str, path: &str, open: boo
         let (mode, generation) = (sr.mode, sr.generation);
         sr.folders.get_mut(path).and_then(|listing| {
             if open && listing.is_unopened_or_dead() {
-                let Some(dir) = resolved_dir else {
+                let Some((dir, root)) = resolved else {
                     *listing = Listing::Failed;
                     return None;
                 };
-                listing.step(Event::Open(token)).then_some((mode, generation, dir))
+                listing.step(Event::Open(token)).then_some((mode, generation, dir, root))
             } else {
                 listing.step(if open { Event::Open(token) } else { Event::Close });
                 None
@@ -238,11 +256,12 @@ pub fn expand_folder(host: &mut dyn ReviewHost, sid: &str, path: &str, open: boo
         })
     };
     host.on_review_changed(sid);
-    let Some((mode, generation, dir)) = request else { return };
+    let Some((mode, generation, dir, root)) = request else { return };
     let mode_name = if mode == ChangeMode::Branch { "branch" } else { "working" };
     let url = format!(
-        "/api/vcs/diff?location%5Bdirectory%5D={}&mode={mode_name}&untracked=folders&context={}",
+        "/api/vcs/diff?location%5Bdirectory%5D={}&mode={mode_name}&untracked=folders&scope=folder&root={}&context={}",
         opencode_search::query::percent_encode(&dir),
+        opencode_search::query::percent_encode(&root),
         FULL_DIFF_CONTEXT,
     );
     let server_base = live_base.unwrap_or_default();

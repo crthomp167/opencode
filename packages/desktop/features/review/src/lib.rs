@@ -39,7 +39,7 @@ pub use engine::{
     show, sync_narrow_wrap,
 };
 pub use focus::{Anchor, Located, focus_change, locate};
-pub use folders::expand_folder;
+pub use folders::{changed_path, expand_folder};
 pub use opencode_code_view::data::review as data;
 pub use opencode_code_view::data::review::ChangeMode;
 pub use reclaim::{ReviewSweepContext, ReviewSweepMode, SharedSlice};
@@ -468,7 +468,7 @@ impl ReviewPane {
 /// Off-thread server work scheduled through [`ReviewHost::spawn_job`].
 #[derive(Clone, Debug)]
 pub enum ReviewJob {
-    /// Lists an untracked folder's entries from `/api/vcs/diff?...&untracked=folders`.
+    /// Lists an untracked folder's entries from `/api/vcs/diff?...&untracked=folders&scope=folder`.
     ReadFolder { session_id: String, server_base: String, path: String, mode: ChangeMode, generation: u64, url: String },
 }
 

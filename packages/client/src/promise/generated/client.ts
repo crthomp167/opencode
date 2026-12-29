@@ -3299,6 +3299,8 @@ export function make(options: ClientOptions) {
               base: input["base"],
               context: input["context"],
               untracked: input["untracked"],
+              scope: input["scope"],
+              root: input["root"],
             },
             successStatus: 200,
             declaredStatuses: [400, 401, 404, 503],

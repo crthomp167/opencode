@@ -5,13 +5,13 @@ import fs from "fs/promises"
 import os from "os"
 import path from "path"
 import { define } from "@opencode/plugin/effect/plugin"
+import type { VcsScope } from "@opencode/plugin/effect/vcs"
 import { Effect } from "effect"
 import { ChildProcess } from "effect/process"
 import { FileDiff } from "@opencode/schema/file-diff"
 import { Base, BranchList, FileStatus, Info, Mode } from "@opencode/schema/vcs"
 import { AppProcess } from "@opencode/util/process"
 import { Environment } from "../../environment/index.js"
-import { Location } from "../../location.js"
 import type { Adapter, BranchOptions, DiffOptions, Untracked } from "../../vcs.js"
 import { DiffError } from "../../vcs.js"
 import { gitExecutable } from "../../util/git-executable.js"
@@ -30,15 +30,10 @@ export const Plugin = define({
   effect: Effect.fn("VcsGitPlugin")(function* (ctx) {
     const environment = yield* Environment.Service
     if (!environment.local) return
-    const location = yield* Location.Service
-    // Markerless locations need this definition to initialize their first repository.
-    if (location.vcs && location.vcs.type !== "git") return
+    // A project of another VCS can still have git repositories among its attached folders.
 
     const processes = yield* AppProcess.Service
-    const adapter = make(processes, {
-      directory: location.directory,
-      worktree: location.project.directory,
-    })
+    const adapter = (input: VcsScope) => make(processes, { directory: input.directory, worktree: input.worktree })
 
     yield* ctx.vcs.transform((editor) => {
       editor.add({
@@ -51,12 +46,12 @@ export const Plugin = define({
             )
             if (result.exitCode !== 0) return yield* Effect.fail(new Error("Git initialization failed"))
           }),
-        info: () => adapter.info(),
-        base: () => adapter.base(),
-        branches: (input) => adapter.branches({ search: input.search, limit: input.limit }),
-        status: () => adapter.status(),
+        info: (input) => adapter(input).info(),
+        base: (input) => adapter(input).base(),
+        branches: (input) => adapter(input).branches({ search: input.search, limit: input.limit }),
+        status: (input) => adapter(input).status(),
         diff: (input) =>
-          adapter.diff(input.mode, { context: input.context, base: input.base, untracked: input.untracked }),
+          adapter(input).diff(input.mode, { context: input.context, base: input.base, untracked: input.untracked }),
       })
     })
   }),

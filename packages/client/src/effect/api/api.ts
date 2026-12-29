@@ -3233,6 +3233,8 @@ export type VcsDiffInput = {
   readonly base?: string | undefined
   readonly context?: number | undefined
   readonly untracked?: Vcs.Untracked | undefined
+  readonly scope?: Vcs.DiffScope | undefined
+  readonly root?: string | undefined
 }
 export type VcsDiffOutput = { readonly location: Location.PublicRef; readonly data: ReadonlyArray<FileDiff.Info> }
 export type VcsDiffOperation<E = never> = (input: VcsDiffInput) => Effect.Effect<VcsDiffOutput, E>

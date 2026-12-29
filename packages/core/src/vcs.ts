@@ -2,21 +2,21 @@ export * as Vcs from "./vcs.js"
 
 import path from "path"
 import { Cause, Context, Effect, FiberSet, Layer, Schema, Semaphore, Stream } from "effect"
-import type { VcsDefinition, VcsEditor } from "@opencode/plugin/effect/vcs"
+import type { VcsDefinition, VcsEditor, VcsScope } from "@opencode/plugin/effect/vcs"
 import { FileDiff } from "@opencode/schema/file-diff"
 import { FileSystem } from "@opencode/schema/filesystem"
-import { Base, BranchList, FileStatus, Info, Mode, Untracked } from "@opencode/schema/vcs"
+import { Base, BranchList, DiffScope, FileStatus, Info, Mode, Untracked } from "@opencode/schema/vcs"
 import { VcsEvent } from "@opencode/schema/vcs-event"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Environment } from "./environment/index.js"
 import { Location } from "./location.js"
-import { Project } from "./project.js"
+import { folderContains, Project } from "./project.js"
 import { Bus } from "./bus.js"
 import { State } from "./state.js"
-import { emptyPatch, MAX_TOTAL_PATCH_BYTES, PATCH_CONTEXT_LINES } from "./vcs/patch.js"
+import { emptyPatch, MAX_TOTAL_PATCH_BYTES, PATCH_CONTEXT_LINES, renamePatch } from "./vcs/patch.js"
 
-export { Base, BranchList, FileStatus, Info, Mode, Untracked }
+export { Base, BranchList, DiffScope, FileStatus, Info, Mode, Untracked }
 
 export class DiffError extends Schema.TaggedError<DiffError>()("Vcs.DiffError", {
   message: Schema.String,
@@ -30,6 +30,9 @@ export interface DiffOptions {
   readonly context?: number
   readonly base?: string
   readonly untracked?: Untracked
+  readonly scope?: DiffScope
+  /** The directory a scoped diff's paths are relative to. Defaults to the project directory. */
+  readonly root?: string
 }
 
 export interface BranchOptions {
@@ -64,6 +67,7 @@ const layer = Layer.effect(
     const fs = yield* FSUtil.Service
     const location = yield* Location.Service
     const bus = yield* Bus.Service
+    const projects = yield* Project.Service
     const root = yield* Effect.scope
     const fork = yield* FiberSet.makeRuntime<never, void, never>()
     const vcs = location.vcs
@@ -174,6 +178,88 @@ const layer = Layer.effect(
       )
     }
 
+    const diffIn = (provider: VcsDefinition, input: VcsScope, mode: Mode, options?: DiffOptions) =>
+      review(
+        provider,
+        "diff",
+        provider
+          .diff({
+            ...input,
+            mode,
+            ...(options?.base !== undefined ? { base: options.base } : {}),
+            ...(options?.untracked !== undefined ? { untracked: options.untracked } : {}),
+            context: options?.context ?? PATCH_CONTEXT_LINES,
+            maxOutputBytes: MAX_TOTAL_PATCH_BYTES,
+          })
+          .pipe(Effect.flatMap(decodeDiff)),
+      )
+
+    const ownDiff = Effect.fnUntraced(function* (mode: Mode, options?: DiffOptions, input: VcsScope = scope) {
+      const provider = selected()
+      return provider ? yield* diffIn(provider, input, mode, options) : []
+    })
+
+    /** Points rows of the repository at `from` at the directory `root` instead. */
+    const rebase = (rows: readonly FileDiff.Info[], from: string, root: string) =>
+      from === root
+        ? rows
+        : rows.map((row) => {
+            const relative = path.relative(root, path.join(from, row.file)).split(path.sep).join("/")
+            const file = row.file.endsWith("/") ? `${relative}/` : relative
+            return { ...row, file, patch: row.patch && renamePatch(row.patch, file) }
+          })
+
+    /** Changes in an attached folder, which has its own repository or none. */
+    const folderDiff = Effect.fnUntraced(function* (directory: string, mode: Mode, options: DiffOptions, base: string) {
+      const marker = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
+        Effect.map((matches) => matches[0]),
+        Effect.orElseSucceed(() => undefined),
+      )
+      const provider = marker && state.get().providers.get(path.basename(marker).slice(1))
+      if (!provider) return []
+      const worktree = path.dirname(marker)
+      const input = { directory, worktree, canonical: worktree, store: marker }
+      // The caller's base names a ref of the project's own repository.
+      const { base: _, ...rest } = options
+      const rows = yield* diffIn(provider, input, mode, rest).pipe(
+        // A repository without a default branch has nothing to compare a branch with. Its uncommitted changes still show.
+        Effect.catch(() => (mode === "branch" ? diffIn(provider, input, "working", rest) : Effect.succeed([]))),
+        Effect.orElseSucceed(() => []),
+      )
+      return rebase(rows, worktree, base)
+    })
+
+    const projectDiff = Effect.fnUntraced(function* (mode: Mode, options: DiffOptions, target: DiffScope) {
+      const attached = environment.local
+        ? yield* projects.folders(location.project.id).pipe(Effect.orElseSucceed(() => []))
+        : []
+      const directory = environment.local ? yield* fs.resolve(location.directory) : location.directory
+      const root = options.root && environment.local ? yield* fs.resolve(options.root) : location.project.directory
+      const own = (input: VcsScope) =>
+        ownDiff(mode, options, input).pipe(Effect.map((rows) => rebase(rows, location.project.directory, root)))
+      // The attached folder holding this location is compared from the location down, as the project's own folder is.
+      const holder = attached
+        .filter((folder) => folderContains(folder, directory))
+        .toSorted((left, right) => right.length - left.length)[0]
+      if (target === "folder") return yield* holder ? folderDiff(directory, mode, options, root) : own(scope)
+      const lists = yield* Effect.all(
+        [
+          own(holder ? { ...scope, directory: location.project.directory } : scope),
+          ...attached.map((folder) => folderDiff(folder === holder ? directory : folder, mode, options, root)),
+        ],
+        { concurrency: 4 },
+      )
+      // Folders can overlap, such as two folders of one repository.
+      return [
+        ...new Map(
+          lists
+            .flat()
+            .toReversed()
+            .map((row) => [row.file, row]),
+        ).values(),
+      ].toReversed()
+    })
+
     return Service.of({
       transform: state.transform,
       reload: state.reload,
@@ -236,22 +322,7 @@ const layer = Layer.effect(
         return []
       }),
       diff: Effect.fn("Vcs.diff")(function* (mode: Mode, options?: DiffOptions) {
-        const provider = selected()
-        if (!provider) return []
-        const rows = yield* review(
-          provider,
-          "diff",
-          provider
-            .diff({
-              ...scope,
-              mode,
-              ...(options?.base !== undefined ? { base: options.base } : {}),
-              ...(options?.untracked !== undefined ? { untracked: options.untracked } : {}),
-              context: options?.context ?? PATCH_CONTEXT_LINES,
-              maxOutputBytes: MAX_TOTAL_PATCH_BYTES,
-            })
-            .pipe(Effect.flatMap(decodeDiff)),
-        )
+        const rows = yield* options?.scope ? projectDiff(mode, options, options.scope) : ownDiff(mode, options)
         let total = 0
         return rows.map((row) => {
           const bytes = Buffer.byteLength(row.patch)
@@ -267,5 +338,5 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer: layer,
-  deps: [Environment.node, FSUtil.node, Location.node, Bus.node],
+  deps: [Environment.node, FSUtil.node, Location.node, Bus.node, Project.node],
 })

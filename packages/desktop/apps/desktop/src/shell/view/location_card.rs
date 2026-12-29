@@ -362,7 +362,7 @@ pub(super) fn open_card(s: &mut App, tx: &mut Tx) {
         let dir = session_dir.clone();
         s.location.changes = Changes::Reading(srv_key.clone(), dir.clone());
         s.job_async(move |srv| async move {
-            let path = format!("/api/vcs/diff?mode=working&context=0&location%5Bdirectory%5D={}", crate::switcher::encode(&dir));
+            let path = format!("/api/vcs/diff?mode=working&scope=project&context=0&location%5Bdirectory%5D={}", crate::switcher::encode(&dir));
             let answer = srv
                 .get_json_within_with(&path, VCS_TIMEOUT, parse_diff_summary_bytes)
                 .await

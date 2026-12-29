@@ -2457,6 +2457,8 @@ const EndpointVcsDiff = (raw: RawClient["server.vcs"]) => (input: VcsDiffInput) 
         base: input["base"],
         context: input["context"],
         untracked: input["untracked"],
+        scope: input["scope"],
+        root: input["root"],
       },
     }).pipe(Effect.mapError(mapClientError)),
   )

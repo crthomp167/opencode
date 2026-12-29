@@ -13649,6 +13649,14 @@ VcsUntracked {
 }
 }
 
+literal_enum! {
+/// `Vcs.DiffScope`
+VcsDiffScope {
+    Project => "project",
+    Folder => "folder",
+}
+}
+
 /// Input of `Client::vcs_diff`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VcsDiffInput {
@@ -13657,6 +13665,8 @@ pub struct VcsDiffInput {
     pub base: Option<String>,
     pub context: Option<i64>,
     pub untracked: Option<VcsUntracked>,
+    pub scope: Option<VcsDiffScope>,
+    pub root: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

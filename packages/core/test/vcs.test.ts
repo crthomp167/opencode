@@ -61,6 +61,8 @@ const provide = (directory: string, input: { git?: boolean; worktree?: string } 
         ],
       },
     ),
+    // Built apart from an enclosing `provide`, whose Vcs would otherwise be shared with another directory's test.
+    { local: true },
   )
 
 const withTmp = <A, E, R>(f: (directory: string) => Effect.Effect<A, E, R>) =>

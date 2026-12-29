@@ -2489,6 +2489,12 @@ pub fn vcs_diff(input: &VcsDiffInput) -> Call<VcsDiffOutput> {
     if let Some(value) = &input.untracked {
         call.query("untracked", value);
     }
+    if let Some(value) = &input.scope {
+        call.query("scope", value);
+    }
+    if let Some(value) = &input.root {
+        call.query("root", value);
+    }
     call
 }
 
@@ -3854,6 +3860,8 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 base: field(input, "base")?,
                 context: field(input, "context")?,
                 untracked: field(input, "untracked")?,
+                scope: field(input, "scope")?,
+                root: field(input, "root")?,
             })
             .cast())
         })()),

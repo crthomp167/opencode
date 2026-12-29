@@ -198,7 +198,7 @@
 "vcs.base":{"location":{"directory":"s3"}},
 "vcs.status":{"location":{"directory":"s3"}},
 "vcs.branch.list":{"location":{"directory":"s3"},"search":"s1","limit":2},
-"vcs.diff":{"location":{"directory":"s3"},"mode":"working","base":"s1","context":2,"untracked":"files"},
+"vcs.diff":{"location":{"directory":"s3"},"mode":"working","base":"s1","context":2,"untracked":"files","scope":"project","root":"s1"},
 "debug.heapDump":{"directory":"s1"},
 "debug.location.list":{},
 "debug.location.evict":{"location":{"directory":"s3"}},

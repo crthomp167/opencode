@@ -85,6 +85,8 @@ impl Viewer {
             base: base.as_ref().map(|base| base.reference.clone()),
             context: Some(VCS_DIFF_CONTEXT_LINES),
             untracked: None,
+            scope: None,
+            root: None,
         };
         let call = Client::vcs_diff_call(&input).expect("the diff input encodes");
         self.fetch(host, diffs, fetch_of(call), Asked::Diff { viewer: self.id, load: self.loads, base });

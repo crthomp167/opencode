@@ -33,6 +33,27 @@ export const countPatch = (patch: string) => {
   return { additions, deletions }
 }
 
+/** Points a patch's file headers at `file`, for a patch made in another repository. Only for patches of a single file. */
+export const renamePatch = (patch: string, file: string) => {
+  const hunk = patch.search(/^@@ /m)
+  const header = hunk === -1 ? patch : patch.slice(0, hunk)
+  const git = header.startsWith("diff --git ")
+  const name = (side: string, quoted: boolean) => {
+    const value = git ? `${side}/${file}` : file
+    return quoted ? `"${value.replace(/["\\]/g, "\\$&")}"` : value
+  }
+  return (
+    header
+      .replace(/^diff --git ("?).*$/m, (_, quote) => `diff --git ${name("a", !!quote)} ${name("b", !!quote)}`)
+      .replace(/^Index: .*$/m, () => `Index: ${file}`)
+      .replace(/^--- (?!\/dev\/null)("?).*?(\t.*)?$/m, (_, quote, tail) => `--- ${name("a", !!quote)}${tail ?? ""}`)
+      .replace(
+        /^\+\+\+ (?!\/dev\/null)("?).*?(\t.*)?$/m,
+        (_, quote, tail) => `+++ ${name("b", !!quote)}${tail ?? ""}`,
+      ) + (hunk === -1 ? "" : patch.slice(hunk))
+  )
+}
+
 const parseQuotedPath = (value: string) => {
   let out = ""
   for (let idx = 1; idx < value.length; idx++) {

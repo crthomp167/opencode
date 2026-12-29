@@ -5858,6 +5858,8 @@ export type VcsDiffInput = {
   readonly base?: string | undefined
   readonly context?: number | undefined
   readonly untracked?: ("files" | "folders") | undefined
+  readonly scope?: ("project" | "folder") | undefined
+  readonly root?: string | undefined
 }
 
 export type VcsDiffOutput = { location: LocationPublicRef; data: Array<FileDiffInfo> }

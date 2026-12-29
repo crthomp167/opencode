@@ -77,6 +77,8 @@ pub struct ReviewFileMeta {
 pub struct ReviewFetchSpec {
     pub session_id: String,
     pub directory: String,
+    /// The folder paths are listed relative to: the project folder holding `directory`.
+    pub root: String,
     pub mode: ChangeMode,
     pub revision: u64,
     pub diff_mode: DiffMode,
@@ -463,14 +465,15 @@ pub async fn fetch_live_diff_only(server: &Server, spec: ReviewFetchSpec) -> Fet
 
 async fn fetch_live_review(server: &Server, spec: ReviewFetchSpec, scope: ReviewFetchScope) -> FetchedDiffs {
     let loc = format!("location%5Bdirectory%5D={}", encode_uri_component(&spec.directory));
+    let root = encode_uri_component(&spec.root);
     let ctx = match scope {
         ReviewFetchScope::SummaryOnly => 0,
         ReviewFetchScope::Full => FULL_DIFF_CONTEXT,
     };
     let url = match spec.mode {
         ChangeMode::Turn => format!("/api/session/{}/diff?context={ctx}", encode_uri_component(&spec.session_id)),
-        ChangeMode::Branch => format!("/api/vcs/diff?{loc}&mode=branch&untracked=folders&context={ctx}"),
-        ChangeMode::Git => format!("/api/vcs/diff?{loc}&mode=working&untracked=folders&context={ctx}"),
+        ChangeMode::Branch => format!("/api/vcs/diff?{loc}&mode=branch&untracked=folders&scope=project&root={root}&context={ctx}"),
+        ChangeMode::Git => format!("/api/vcs/diff?{loc}&mode=working&untracked=folders&scope=project&root={root}&context={ctx}"),
     };
     let raw_diff = match scope {
         ReviewFetchScope::SummaryOnly => {

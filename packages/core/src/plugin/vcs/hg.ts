@@ -4,12 +4,12 @@ import path from "path"
 import { Effect } from "effect"
 import { ChildProcess } from "effect/process"
 import { define } from "@opencode/plugin/effect/plugin"
+import type { VcsScope } from "@opencode/plugin/effect/vcs"
 import { FileDiff } from "@opencode/schema/file-diff"
 import { FileStatus, Info, Mode } from "@opencode/schema/vcs"
 import { FSUtil } from "@opencode/util/fs-util"
 import { AppProcess } from "@opencode/util/process"
 import { Environment } from "../../environment/index.js"
-import { Location } from "../../location.js"
 import type { Adapter, DiffOptions } from "../../vcs.js"
 import { DiffError } from "../../vcs.js"
 import {
@@ -28,16 +28,11 @@ export const Plugin = define({
   effect: Effect.fn("VcsHgPlugin")(function* (ctx) {
     const environment = yield* Environment.Service
     if (!environment.local) return
-    const location = yield* Location.Service
-    // Markerless locations need this definition to initialize their first repository.
-    if (location.vcs && location.vcs.type !== "hg") return
+    // A project of another VCS can still have Mercurial repositories among its attached folders.
 
     const processes = yield* AppProcess.Service
     const fs = yield* FSUtil.Service
-    const adapter = make(processes, fs, {
-      directory: location.directory,
-      worktree: location.project.directory,
-    })
+    const adapter = (input: VcsScope) => make(processes, fs, { directory: input.directory, worktree: input.worktree })
 
     yield* ctx.vcs.transform((editor) => {
       editor.add({
@@ -55,10 +50,10 @@ export const Plugin = define({
             )
             if (result.exitCode !== 0) return yield* Effect.fail(new Error("Mercurial initialization failed"))
           }),
-        info: () => adapter.info(),
-        branches: (input) => adapter.branches({ search: input.search, limit: input.limit }),
-        status: () => adapter.status(),
-        diff: (input) => adapter.diff(input.mode, { context: input.context, base: input.base }),
+        info: (input) => adapter(input).info(),
+        branches: (input) => adapter(input).branches({ search: input.search, limit: input.limit }),
+        status: (input) => adapter(input).status(),
+        diff: (input) => adapter(input).diff(input.mode, { context: input.context, base: input.base }),
       })
     })
   }),

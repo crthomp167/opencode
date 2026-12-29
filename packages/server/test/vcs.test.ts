@@ -1,3 +1,4 @@
+import fs from "node:fs/promises"
 import path from "node:path"
 import { $ } from "bun"
 import { describe, expect } from "bun:test"
@@ -336,3 +337,94 @@ it.live("maps a failing base provider to HTTP 503 instead of null metadata", () 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
+
+it.live(
+  "diffs a project's attached folders with paths relative to the project",
+  () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-vcs-folders-")))
+      const dir = (name: string) => path.join(tmp.path, name)
+      const repo = async (name: string) => {
+        await fs.mkdir(dir(name), { recursive: true })
+        await initGit(dir(name), "-b", "main")
+        await Bun.write(path.join(dir(name), "file.txt"), "one\n")
+        await Bun.write(path.join(dir(name), "sub", "deep.txt"), "one\n")
+        await $`git add -A && git commit -m initial`.cwd(dir(name)).quiet()
+      }
+      yield* Effect.promise(async () => {
+        await repo("app")
+        await repo("lib")
+        await repo("part")
+        await fs.mkdir(dir("plain"))
+        await Bun.write(path.join(dir("plain"), "loose.txt"), "loose\n")
+        await Bun.write(path.join(dir("app"), "file.txt"), "two\n")
+        await Bun.write(path.join(dir("lib"), "file.txt"), "two\n")
+        await Bun.write(path.join(dir("lib"), "new", "a b.txt"), "new\n")
+        await Bun.write(path.join(dir("part"), "file.txt"), "not attached\n")
+        await fs.rm(path.join(dir("part"), "sub", "deep.txt"))
+      })
+      const server = yield* serveRoutes({
+        database: { path: ":memory:" },
+        config: { directory: dir("config") },
+        fs: { filewatcher: false },
+        models: { fetch: false },
+      })
+      const request = (pathname: string, directory: string, query: Record<string, string> = {}, init?: RequestInit) => {
+        const url = new URL(pathname, "http://opencode.local")
+        url.searchParams.set("location[directory]", directory)
+        for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
+        return Effect.promise(async () => {
+          const response = await server.fetch(url, init)
+          expect(response.status).toBe(200)
+          return response.json()
+        })
+      }
+      const diff = (directory: string, query: Record<string, string>) =>
+        request("/api/vcs/diff", directory, { mode: "working", context: "0", ...query }).pipe(
+          Effect.map((body) => body.data as { file: string; patch: string; status: string }[]),
+        )
+      const files = (rows: { file: string }[]) => rows.map((row) => row.file).toSorted()
+
+      yield* server.pluginsLoaded(dir("app"))
+      const project = (yield* request("/api/location", dir("app"))).project
+      yield* request(
+        `/api/project/${project.id}`,
+        dir("app"),
+        {},
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ folders: [dir("lib"), path.join(dir("part"), "sub"), dir("plain")] }),
+        },
+      )
+
+      // A plain diff, which decides if a worktree is safe to delete, still covers only its own folder.
+      expect(files(yield* diff(dir("app"), {}))).toEqual(["file.txt"])
+
+      const all = yield* diff(dir("app"), { scope: "project" })
+      expect(all.map((row) => row.file)).toEqual([
+        "file.txt",
+        "../lib/file.txt",
+        "../lib/new/a b.txt",
+        "../part/sub/deep.txt",
+      ])
+      expect(all[1].patch).toStartWith("diff --git a/../lib/file.txt b/../lib/file.txt\n")
+      expect(all[1].patch).toContain("\n--- a/../lib/file.txt\n+++ b/../lib/file.txt\n@@ -1 +1 @@\n-one\n+two\n")
+      expect(all[2].patch).toContain("\n--- /dev/null\n+++ b/../lib/new/a b.txt\t\n")
+      expect(all[3]).toMatchObject({ status: "deleted" })
+      expect(files(yield* diff(dir("app"), { scope: "project", mode: "branch" }))).toEqual(files(all))
+
+      yield* server.pluginsLoaded(dir("lib"))
+      expect(files(yield* diff(dir("lib"), { scope: "project" }))).toEqual(files(all))
+      const fromLib = yield* diff(dir("lib"), { scope: "project", root: dir("lib") })
+      expect(files(fromLib)).toEqual(["../app/file.txt", "../part/sub/deep.txt", "file.txt", "new/a b.txt"])
+      expect(fromLib[0].patch).toStartWith("diff --git a/../app/file.txt b/../app/file.txt\n")
+
+      // An untracked folder lists as one entry, and lists its own files when opened.
+      expect(files(yield* diff(dir("app"), { scope: "project", untracked: "folders" }))).toContain("../lib/new/")
+      const opened = path.join(dir("lib"), "new")
+      yield* server.pluginsLoaded(opened)
+      expect(files(yield* diff(opened, { scope: "folder", untracked: "folders" }))).toEqual(["../lib/new/a b.txt"])
+    }),
+  30_000,
+)

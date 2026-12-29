@@ -98,6 +98,8 @@ export const VcsHandler = HttpApiBuilder.group(Api, "server.vcs", (handlers) =>
                 context: ctx.query.context,
                 base: ctx.query.base,
                 untracked: ctx.query.untracked,
+                scope: ctx.query.scope,
+                root: ctx.query.root,
               })
               .pipe(Effect.mapError((error) => new ServiceUnavailableError({ service: "vcs", message: error.message })))
           }),

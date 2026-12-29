@@ -6160,6 +6160,8 @@ declare module "opencode:plugin" {
         base?: string
         context?: number
         untracked?: "files" | "folders"
+        scope?: "project" | "folder"
+        root?: string
       }) => Promise<{
         location: LocationPublicRef
         data: FileDiffInfo[]

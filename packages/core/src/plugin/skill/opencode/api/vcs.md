@@ -39,13 +39,15 @@ Returns: `{ location: Location.PublicRef; data: Vcs.BranchList }`
 
 ## GET /api/vcs/diff
 
-Diff HEAD to the working copy (working), the base merge-base to the working copy (branch), or the base merge-base to HEAD (committed). Omitting base preserves repository-default comparison; supplying it overrides the comparison without saving it.
+Diff HEAD to the working copy (working), the base merge-base to the working copy (branch), or the base merge-base to HEAD (committed). Omitting base preserves repository-default comparison; supplying it overrides the comparison without saving it. By default only the requested location is compared; scope=project also includes the project's attached folders, and scope=folder compares only the attached folder holding the location. With a scope, every path is relative to root, which defaults to the project directory (for example ../shared/file.ts). An attached folder always compares against its own repository's default branch.
 
 Parameters:
 - `mode: "working" | "branch" | "committed"`
 - `base?: string`
 - `context?: string`
 - `untracked?: "files" | "folders"`
+- `scope?: "project" | "folder"`
+- `root?: string`
 
 Returns: `{ location: Location.PublicRef; data: FileDiff.Info[] }`
 

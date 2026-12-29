@@ -30,6 +30,8 @@ const DiffQuery = Schema.Struct({
   base: optional(Schema.String),
   context: Schema.NumberFromString.pipe(Schema.decodeTo(NonNegativeInt), Schema.optional),
   untracked: optional(Vcs.Untracked),
+  scope: optional(Vcs.DiffScope),
+  root: optional(Schema.String),
 })
 
 export const VcsGroup = HttpApiGroup.make("server.vcs")
@@ -119,7 +121,7 @@ export const VcsGroup = HttpApiGroup.make("server.vcs")
           identifier: "vcs.diff",
           summary: "VCS diff",
           description:
-            "Diff HEAD to the working copy (working), the base merge-base to the working copy (branch), or the base merge-base to HEAD (committed). Omitting base preserves repository-default comparison; supplying it overrides the comparison without saving it.",
+            "Diff HEAD to the working copy (working), the base merge-base to the working copy (branch), or the base merge-base to HEAD (committed). Omitting base preserves repository-default comparison; supplying it overrides the comparison without saving it. By default only the requested location is compared; scope=project also includes the project's attached folders, and scope=folder compares only the attached folder holding the location. With a scope, every path is relative to root, which defaults to the project directory (for example ../shared/file.ts). An attached folder always compares against its own repository's default branch.",
         }),
       ),
   )

@@ -32,6 +32,13 @@ export type Mode = typeof Mode.Type
 export const Untracked = Schema.Literals(["files", "folders"]).annotate({ identifier: "Vcs.Untracked" })
 export type Untracked = typeof Untracked.Type
 
+/**
+ * Which folders of a project a diff covers: all of them, including its attached folders, or only the one that holds the
+ * requested location.
+ */
+export const DiffScope = Schema.Literals(["project", "folder"]).annotate({ identifier: "Vcs.DiffScope" })
+export type DiffScope = typeof DiffScope.Type
+
 export const FileStatus = Schema.Struct({
   file: Schema.String,
   additions: NonNegativeInt,

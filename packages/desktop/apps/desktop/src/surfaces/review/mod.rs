@@ -49,6 +49,14 @@ impl ReviewHost for App {
             {
                 return Some(worktree);
             }
+            if let Some(folder) = project
+                .folders
+                .iter()
+                .filter(|folder| opencode_kit::path::contains(folder, dir))
+                .max_by_key(|folder| opencode_kit::path::trim(folder).len())
+            {
+                return Some(folder.clone());
+            }
             if opencode_kit::path::contains(&project.directory, dir) {
                 return Some(project.directory.clone());
             }
@@ -100,7 +108,13 @@ impl ReviewHost for App {
     }
 
     fn open_file_in_files_panel(&mut self, sid: &str, path: &str, tx: &mut Tx) {
-        self.open_link(sid, None, path, tx);
+        // A file of another project folder is listed relative to the session's root, not its own folder.
+        let outside = path
+            .starts_with("../")
+            .then(|| opencode_feature_review::ReviewHost::session_project_root(self, sid))
+            .flatten()
+            .and_then(|root| opencode_feature_review::changed_path(&root, path));
+        self.open_link(sid, None, outside.as_deref().unwrap_or(path), tx);
     }
 
     fn trace_review_asked(&self, sid: &str, revision: u64) {

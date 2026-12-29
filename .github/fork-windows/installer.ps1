@@ -133,11 +133,10 @@ Write-Host '== installing ours again, then uninstalling it'
 $before.Files = Files (@($official.Root) + $official.Data)
 Start-Process $Setup -ArgumentList '/S', '--log', "$Logs\setup-again.log" -Wait
 Check 'our setup installs over itself' ((Entry $ours).InstallLocation -eq $entry.InstallLocation)
-$removal = Start-Process "$($ours.Root)\opencode-desktop.exe" -ArgumentList '--uninstall', '--quiet', '--delete-data', '--log', "$Logs\uninstall.log" -Wait -PassThru
+$removal = Start-Process "$($ours.Root)\opencode-desktop.exe" -ArgumentList '--uninstall', '--quiet', '--purge' -Wait -PassThru
 Write-Host "uninstaller exit code: $($removal.ExitCode)"
-Get-Content "$Logs\uninstall.log" -ErrorAction SilentlyContinue | Write-Host
-Until 'our folder to go' { -not (Test-Path $ours.Root) } 60 | Out-Null
-Check 'uninstalling removes our app, entry, link scheme and settings' (-not (Test-Path $ours.Root) -and -not (Entry $ours) -and -not (Handler $ours) -and -not (Test-Path $ours.Data[0])) (Get-Content "$Logs\uninstall.log" -ErrorAction SilentlyContinue)
+Until 'our folder and settings to go' { -not (Test-Path $ours.Root) -and -not (Test-Path $ours.Data[0]) } 60 | Out-Null
+Check 'uninstalling removes our app, entry, link scheme and settings' (-not (Test-Path $ours.Root) -and -not (Entry $ours) -and -not (Handler $ours) -and -not (Test-Path $ours.Data[0])) "folder $(Test-Path $ours.Root), entry $([bool](Entry $ours)), scheme $(Handler $ours), settings $(Test-Path $ours.Data[0])"
 Write-Host "left behind: $(($ours.Data | Where-Object { Test-Path $_ }) -join ', ')"
 Check-Regular 'after uninstalling ours'
 Check 'the regular OpenCode still starts' ([bool](Start-App $official))

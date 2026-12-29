@@ -219,6 +219,14 @@ try {
   const deny = await run(await session(main, rule("deny")), [write(api, "src/deny.txt", "deny\n")])
   check('a "deny" rule still wins', deny.asked.length === 0 && (await read(api, "src/deny.txt")) === undefined, deny.asked)
 
+  if (windows) {
+    await attach([spell(api)])
+    const other = await run(await session(main, rule("ask")), [write(api, "src/case.txt", "case\n")])
+    check("a folder attached only in another spelling works the same", other.asked.length === 0 && (await read(api, "src/case.txt")) === "case\n", other.asked)
+    const turned = listed((await api_("GET", `/api/vcs/diff?${at(main)}&mode=working&scope=project`)).data)
+    check("its git changes are listed once", turned.filter((file) => same(file, path.join(api, "src", "case.txt"))).length === 1, turned)
+  }
+
   await attach([plain, elsewhere])
   const detached = await run(await session(main, rule("ask")), [write(api, "src/late.txt", "late\n")])
   check("a removed folder asks again", detached.asked.length > 0 && (await read(api, "src/late.txt")) === undefined, detached.asked)

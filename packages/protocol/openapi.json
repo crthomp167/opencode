@@ -9847,6 +9847,13 @@
                   },
                   "commands": {
                     "$ref": "#/components/schemas/Project.Commands"
+                  },
+                  "folders": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/AbsolutePath"
+                    },
+                    "maxItems": 32
                   }
                 },
                 "additionalProperties": false
@@ -27960,6 +27967,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbsolutePath"
+            }
           }
         },
         "required": ["id", "canonical", "time", "sandboxes"],
@@ -34341,6 +34354,12 @@
                 "type": "array",
                 "items": {
                   "type": "string"
+                }
+              },
+              "folders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AbsolutePath"
                 }
               }
             },

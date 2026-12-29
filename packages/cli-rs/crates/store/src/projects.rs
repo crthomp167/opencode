@@ -38,6 +38,7 @@ impl State {
             commands: data.commands.clone(),
             time: data.time.clone(),
             sandboxes: data.sandboxes.clone(),
+            folders: data.folders.clone(),
         };
         self.projects.insert(data.id.clone(), project);
         self.log.projects();

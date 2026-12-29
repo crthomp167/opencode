@@ -8400,6 +8400,8 @@ pub struct Project {
     pub commands: Option<ProjectCommands>,
     pub time: ProjectTime,
     pub sandboxes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<AbsolutePath>>,
 }
 
 /// Output of `Client::project_list`.
@@ -8413,6 +8415,7 @@ pub struct ProjectUpdateInput {
     pub name: Option<String>,
     pub icon: Option<ProjectIcon>,
     pub commands: Option<ProjectCommands>,
+    pub folders: Option<Vec<AbsolutePath>>,
 }
 
 /// Output of `Client::project_update`.
@@ -9106,6 +9109,8 @@ pub struct ProjectUpdatedData {
     pub commands: Option<ProjectCommands>,
     pub time: ProjectTime,
     pub sandboxes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<AbsolutePath>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

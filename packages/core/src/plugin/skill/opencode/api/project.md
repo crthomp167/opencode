@@ -18,12 +18,13 @@ Body:
 - `name?: string`
 - `icon?: Project.Icon`
 - `commands?: Project.Commands`
+- `folders?: string[]`
 
 Returns: `Project`
 
 ## Types
 
-- `Project`: `{ id: string; canonical: string; vcs?: string; name?: string; icon?: Project.Icon; commands?: Project.Commands; time: Project.Time; sandboxes: string[] }`
+- `Project`: `{ id: string; canonical: string; vcs?: string; name?: string; icon?: Project.Icon; commands?: Project.Commands; time: Project.Time; sandboxes: string[]; folders?: string[] }`
 - `Project.Commands`: `{ start?: string }`
 - `Project.Icon`: `{ url?: string; override?: string; color?: string }`
 - `Project.Time`: `{ created: number; updated: number; active: number; archived?: number }`

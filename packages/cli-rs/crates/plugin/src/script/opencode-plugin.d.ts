@@ -3008,6 +3008,7 @@ declare module "opencode:plugin" {
     commands?: ProjectCommands
     time: ProjectTime
     sandboxes: string[]
+    folders?: AbsolutePath[]
   }
 
   export type ProjectCommands = {
@@ -3038,6 +3039,7 @@ declare module "opencode:plugin" {
     commands?: ProjectCommands
     time: ProjectTime
     sandboxes: string[]
+    folders?: AbsolutePath[]
   }>
 
   export type ProjectVcs = string
@@ -5805,6 +5807,7 @@ declare module "opencode:plugin" {
         name?: string
         icon?: ProjectIcon
         commands?: ProjectCommands
+        folders?: AbsolutePath[]
       }) => Promise<Project>
     }
     provider: {

@@ -6,6 +6,7 @@ import { Location } from "@opencode/core/location"
 import { LocationActivity } from "@opencode/core/location-activity"
 import { LocationLifecycle } from "@opencode/core/location-lifecycle"
 import { LocationServiceMap } from "@opencode/core/location-services"
+import { Project } from "@opencode/core/project"
 import { AbsolutePath } from "@opencode/core/schema"
 import { SessionExecution } from "@opencode/core/session/execution"
 import { SessionStore } from "@opencode/core/session/store"
@@ -555,7 +556,7 @@ const detailedHost = host<CoreApp<LocationLifecycleServices>, DetailedAction, un
           layer: LocationActivity.layer({ timeToLive: Duration.hours(1), sweepInterval: "20 millis" }).pipe(
             Layer.provide(Layer.succeed(Clock.Clock, activityClock)),
           ),
-          deps: [Bus.node, Job.node, LocationServiceMap.node, SessionExecution.node, SessionStore.node],
+          deps: [Bus.node, Job.node, LocationServiceMap.node, Project.node, SessionExecution.node, SessionStore.node],
         })
         return buildLocationLayer(ctx, [
           LocationWatcher.node.replace(bootHookNode),

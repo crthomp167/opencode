@@ -17,6 +17,7 @@ import { Location } from "@opencode/core/location"
 import { LocationActivity } from "@opencode/core/location-activity"
 import { LocationLifecycle } from "@opencode/core/location-lifecycle"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { Project } from "@opencode/core/project"
 import { SessionExecution } from "@opencode/core/session/execution"
 import { SessionStore } from "@opencode/core/session/store"
 import { AbsolutePath } from "@opencode/core/schema"
@@ -214,7 +215,7 @@ describe("location services", () => {
           makeGlobalNode({
             service: LocationActivity.Service,
             layer: LocationActivity.layer({ sweepInterval: "1 minute", timeToLive: "5 minutes" }),
-            deps: [Bus.node, Job.node, LocationServiceMap.node, SessionExecution.node, SessionStore.node],
+            deps: [Bus.node, Job.node, LocationServiceMap.node, Project.node, SessionExecution.node, SessionStore.node],
           }),
         ),
       ]
@@ -274,7 +275,7 @@ describe("location services", () => {
           makeGlobalNode({
             service: LocationActivity.Service,
             layer: LocationActivity.layer({ sweepInterval: "1 minute", timeToLive: "5 minutes" }),
-            deps: [Bus.node, Job.node, LocationServiceMap.node, SessionExecution.node, SessionStore.node],
+            deps: [Bus.node, Job.node, LocationServiceMap.node, Project.node, SessionExecution.node, SessionStore.node],
           }),
         ),
       ]

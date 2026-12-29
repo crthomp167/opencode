@@ -176,6 +176,15 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Project") {}
 
+const comparable = (folder: string) =>
+  process.platform === "win32" || process.platform === "darwin" ? folder.toLowerCase() : folder
+
+const sameFolder = (left: string, right: string) => comparable(left) === comparable(right)
+
+/** Whether `directory` is `folder` or below it, ignoring case where the platform's volumes do. */
+export const folderContains = (folder: string, directory: string) =>
+  FSUtil.contains(comparable(folder), comparable(directory))
+
 function fromRow(row: typeof ProjectTable.$inferSelect): Info {
   const icon =
     row.icon_url || row.icon_url_override || row.icon_color
@@ -504,11 +513,6 @@ const layer = Layer.effect(
       return rows.map(fromRow)
     })
 
-    const sameFolder = (left: string, right: string) =>
-      process.platform === "win32" || process.platform === "darwin"
-        ? left.toLowerCase() === right.toLowerCase()
-        : left === right
-
     const update = Effect.fn("Project.update")(function* (input: UpdateInput) {
       const existing = yield* db
         .select({ worktree: ProjectTable.worktree })
@@ -520,7 +524,9 @@ const layer = Layer.effect(
       let folders: AbsolutePath[] | undefined
       if (input.folders !== undefined) {
         const primary = AbsolutePath.make(
-          yield* fs.resolve(input.canonical ?? existing.worktree).pipe(Effect.catch(() => fs.resolve(existing.worktree))),
+          yield* fs
+            .resolve(input.canonical ?? existing.worktree)
+            .pipe(Effect.catch(() => fs.resolve(existing.worktree))),
         )
         const seen = new Set<string>()
         const next: AbsolutePath[] = []
@@ -863,16 +869,31 @@ const layer = Layer.effect(
         if (options?.persist !== false) yield* upsertProject(db, project).pipe(Effect.orDie)
         return project
       }
-      // A folder attached to a project belongs to it, whatever repository (if any) lives there:
-      // its Location is the project's root while its identity stays the project's.
+      const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
+        Effect.map((matches) => matches[0]),
+        Effect.orElseSucceed(() => undefined),
+      )
+      // A folder attached to a project belongs to it with everything below it, whatever repository (if any)
+      // is rooted there: its Location is the project's root while its identity stays the project's. A separate
+      // repository nested below the attached folder keeps its own project.
       const attached = yield* db
-        .select({ id: ProjectTable.id, worktree: ProjectTable.worktree, vcs: ProjectTable.vcs, folders: ProjectTable.folders })
+        .select({
+          id: ProjectTable.id,
+          worktree: ProjectTable.worktree,
+          vcs: ProjectTable.vcs,
+          folders: ProjectTable.folders,
+        })
         .from(ProjectTable)
         .where(and(ne(ProjectTable.id, ID.global), isNull(ProjectTable.time_archived)))
         .all()
         .pipe(Effect.orDie)
-      const owner = attached.find((row) => row.folders.some((folder) => sameFolder(folder, directory)))
-      if (owner) {
+      const match = attached
+        .flatMap((row) => row.folders.map((folder) => ({ owner: row, folder })))
+        .filter((item) => folderContains(item.folder, directory))
+        .toSorted((left, right) => right.folder.length - left.folder.length)[0]
+      const repository = native && path.dirname(native)
+      if (match && !(repository && folderContains(match.folder, repository) && !sameFolder(match.folder, repository))) {
+        const owner = match.owner
         return {
           id: owner.id,
           directory: owner.worktree,
@@ -880,10 +901,6 @@ const layer = Layer.effect(
           ...(owner.vcs ? { vcs: { type: owner.vcs, store: owner.worktree } } : {}),
         } satisfies Resolved
       }
-      const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
-        Effect.map((matches) => matches[0]),
-        Effect.orElseSucceed(() => undefined),
-      )
       if (native && path.basename(native) === ".git") {
         const dotGit = AbsolutePath.make(native)
         const fingerprint = yield* git.repo.fingerprint(dotGit)

@@ -11,6 +11,7 @@ import { Location } from "@opencode/core/location"
 import { LocationActivity } from "@opencode/core/location-activity"
 import { LocationLifecycle } from "@opencode/core/location-lifecycle"
 import { LocationServiceMap } from "@opencode/core/location-services"
+import { Project } from "@opencode/core/project"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
 import { SessionExecution } from "@opencode/core/session/execution"
@@ -36,7 +37,14 @@ const activityClock: Clock.Clock = {
 
 const it = testEffect(
   AppNodeBuilder.build(
-    LayerNode.group([Database.node, Bus.node, Session.node, LocationServiceMap.node, LocationActivity.node]),
+    LayerNode.group([
+      Database.node,
+      Bus.node,
+      Project.node,
+      Session.node,
+      LocationServiceMap.node,
+      LocationActivity.node,
+    ]),
     [
       Global.node.replace(tempGlobalLayer),
       offlineModels,
@@ -46,7 +54,7 @@ const it = testEffect(
           layer: LocationActivity.layer({ timeToLive, sweepInterval: "100 millis" }).pipe(
             Layer.provide(Layer.succeed(Clock.Clock, activityClock)),
           ),
-          deps: [Bus.node, Job.node, LocationServiceMap.node, SessionExecution.node, SessionStore.node],
+          deps: [Bus.node, Job.node, LocationServiceMap.node, Project.node, SessionExecution.node, SessionStore.node],
         }),
       ),
     ],
@@ -93,6 +101,53 @@ it.live(
       yield* Scope.close(hold, Exit.void)
       yield* until(cached(retained).pipe(Effect.map((has) => !has)))
       expect(lifecycle.isClosed()).toBe(true)
+    }),
+  30_000,
+)
+
+it.live(
+  "a location opened before its folder joined a project picks the project up once released",
+  () =>
+    Effect.gen(function* () {
+      const locations = yield* LocationServiceMap.Service
+      const projects = yield* Project.Service
+      const [primary, folder] = yield* Effect.forEach([0, 1], () =>
+        tmpdirScoped().pipe(
+          Effect.map((dir) =>
+            LocationServiceMap.canonical(Location.Ref.make({ directory: AbsolutePath.make(dir.path) })),
+          ),
+        ),
+      )
+      const projectAt = (ref: Location.Ref) =>
+        locations.contextEffect(ref).pipe(
+          Effect.scoped,
+          Effect.map((context) => Context.get(context, Location.Service).project.id),
+        )
+      const until = (ref: Location.Ref, id: Project.ID) =>
+        projectAt(ref).pipe(
+          Effect.flatMap((current) => (current === id ? Effect.void : Effect.fail("pending"))),
+          Effect.retry(Schedule.spaced("20 millis")),
+          Effect.timeout("10 seconds"),
+          Effect.orDie,
+        )
+      const owner = yield* projectAt(primary)
+      const original = yield* projectAt(folder)
+      const lifecycle = Context.get(
+        yield* locations.contextEffect(folder).pipe(Effect.scoped),
+        LocationLifecycle.Service,
+      )
+      const hold = yield* Scope.make()
+      yield* lifecycle.retain.pipe(Scope.provide(hold))
+
+      yield* projects.update({ projectID: owner, folders: [folder.directory] })
+      yield* Effect.sleep("300 millis")
+      expect(lifecycle.isClosed()).toBe(false)
+
+      yield* Scope.close(hold, Exit.void)
+      yield* until(folder, owner)
+
+      yield* projects.update({ projectID: owner, folders: [] })
+      yield* until(folder, original)
     }),
   30_000,
 )

@@ -465,6 +465,15 @@ const prompt = (text: string) => ({ type: "prompt" as const, prompt: text })
 const code = (text: string, args?: Schema.Json) => ({ type: "code" as const, code: text, args })
 const every = (value: string) => ({ type: "every" as const, every: value })
 
+// The loop reads real files and SQLite, so it can need more than a fixed number of yields to get somewhere.
+const eventually = <E, R>(check: Effect.Effect<boolean, E, R>) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 500; attempt++) {
+      if (yield* check) return
+      yield* Effect.promise(() => Bun.sleep(2))
+    }
+  })
+
 describe("Automation", () => {
   it.effect("runs an at automation once, into the creating Session by default", () =>
     Effect.gen(function* () {
@@ -1884,9 +1893,9 @@ describe("Automation", () => {
       // A process with automations off leaves the lease free for one that has them on.
       const runner = yield* Effect.forkChild(automations.run)
       yield* Effect.repeat(Effect.yieldNow, { times: 5 })
-      expect(
-        yield* db.select().from(KVTable).where(eq(KVTable.key, "automation:leader")).get().pipe(Effect.orDie),
-      ).toBeUndefined()
+      const leader = db.select().from(KVTable).where(eq(KVTable.key, "automation:leader")).get().pipe(Effect.orDie)
+      yield* eventually(leader.pipe(Effect.map((row) => row === undefined)))
+      expect(yield* leader).toBeUndefined()
       yield* Fiber.interrupt(runner)
 
       const reads = toggle.reads
@@ -2088,7 +2097,7 @@ describe("Automation", () => {
       yield* TestClock.adjust("9 seconds")
       expect(yield* pendingIDs).toEqual([])
       yield* TestClock.adjust("1 second")
-      yield* Effect.yieldNow
+      yield* eventually(pendingIDs.pipe(Effect.map((ids) => ids.length > 0)))
       expect(yield* pendingIDs).toEqual([messageID(automation, 1)])
       yield* Fiber.interrupt(fiber)
     }),
@@ -2287,7 +2296,7 @@ describe("Automation", () => {
 
       // Bounded MAX_SLEEP (30s) wakes the idle loop, claims leadership, and runs the row.
       yield* TestClock.adjust("30 seconds")
-      yield* Effect.repeat(Effect.yieldNow, { times: 5 })
+      yield* eventually(primary.get(externalID).pipe(Effect.map((item) => item.status === "done")))
       yield* Fiber.interrupt(runner)
       expect(yield* primary.get(externalID)).toMatchObject({ status: "done", runCount: 1, lastOutcome: "fired" })
     }),

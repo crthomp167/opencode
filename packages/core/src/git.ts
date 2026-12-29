@@ -163,6 +163,8 @@ export interface Interface {
     }) => Effect.Effect<ReadonlySet<RelativePath>, OperationError>
   }
   readonly tree: {
+    /** Whether the repository holds the tree. */
+    readonly exists: (input: { repository: Repository; tree: TreeID }) => Effect.Effect<boolean>
     readonly capture: (input: CaptureInput) => Effect.Effect<TreeID, OperationError>
     readonly files: (input: {
       repository: Repository
@@ -949,6 +951,13 @@ const layer = Layer.effect(
       )
     })
 
+    const treeExists = Effect.fn("Git.tree.exists")((input: { repository: Repository; tree: TreeID }) =>
+      repositoryOperation("diff", input.repository, ["cat-file", "-e", `${input.tree}^{tree}`]).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      ),
+    )
+
     const treeFiles = Effect.fn("Git.tree.files")(function* (input: {
       repository: Repository
       from: TreeID
@@ -1452,7 +1461,7 @@ const layer = Layer.effect(
       sync: { fetchRemotes: fetch, fetchBranch, checkoutRemoteBranch: checkout, resetHard: reset },
       worktree: { create: worktreeCreate, remove: worktreeRemove, list: worktreeList },
       index: { ignored },
-      tree: { capture: captureTree, files: treeFiles, diff: treeDiff, restore },
+      tree: { exists: treeExists, capture: captureTree, files: treeFiles, diff: treeDiff, restore },
       objects: { pack: packObjects },
     })
   }),
@@ -1508,18 +1517,16 @@ function spawnGit(
 }
 
 function execute(cwd: string, proc: AppProcess.Interface, args: string[]) {
-  return proc
-    .run(spawnGit(cwd, args, { stdin: "ignore" }))
-    .pipe(
-      Effect.map(
-        (result) =>
-          ({
-            exitCode: result.exitCode,
-            text: result.stdout.toString("utf8"),
-            stderr: result.stderr.toString("utf8"),
-          }) satisfies Result,
-      ),
-    )
+  return proc.run(spawnGit(cwd, args, { stdin: "ignore" })).pipe(
+    Effect.map(
+      (result) =>
+        ({
+          exitCode: result.exitCode,
+          text: result.stdout.toString("utf8"),
+          stderr: result.stderr.toString("utf8"),
+        }) satisfies Result,
+    ),
+  )
 }
 
 function isNotDirectory(error: PlatformError.PlatformError) {

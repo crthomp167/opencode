@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: fork-windows-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -36,6 +32,8 @@ jobs:
               (cd packages/core && bun run test test/project.test.ts test/permission.test.ts test/snapshot.test.ts test/snapshot-folders.test.ts test/vcs.test.ts test/vcs-patch.test.ts test/location.test.ts test/location-retain.test.ts test/location-services.test.ts test/session-project-fallback.test.ts test/instructions/builtins.test.ts) || code=1
               (cd packages/server && bun run test test/vcs.test.ts) || code=1
               exit ${code:-0}
+          - name: live server
+            run: bun .github/fork-windows/live.ts "$RUNNER_TEMP"
           - name: core 1 of 3
             run: cd packages/core && bun run test $(find test -name '*.test.ts' -o -name '*.test.tsx' | sort | awk 'NR%3==0')
           - name: core 2 of 3
@@ -64,6 +62,10 @@ jobs:
         run: |
           git config --global user.email "fork-windows@example.com"
           git config --global user.name "fork-windows"
+      # The core tests refuse to download it.
+      - name: Install ripgrep
+        if: startsWith(matrix.name, 'core')
+        run: choco install ripgrep -y --no-progress && rg --version
       - name: ${{ matrix.name }}
         run: |
           set +e
@@ -73,6 +75,13 @@ jobs:
           exit ${PIPESTATUS[0]}
         env:
           OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER: "true"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && matrix.name == 'live server'
+        with:
+          name: live-server-logs
+          path: ${{ runner.temp }}/live-*
+          retention-days: 3
 
   rust-client:
     name: rust client check

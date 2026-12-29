@@ -2329,7 +2329,7 @@ describe("Automation", () => {
       expect(yield* automations.get(automation.id)).toMatchObject({ status: "active", runCount: 0 })
 
       yield* TestClock.adjust("20 seconds")
-      yield* Effect.repeat(Effect.yieldNow, { times: 5 })
+      yield* eventually(automations.get(automation.id).pipe(Effect.map((item) => item.status === "done")))
       yield* Fiber.interrupt(runner)
       expect(yield* automations.get(automation.id)).toMatchObject({ status: "done", runCount: 1 })
     }),

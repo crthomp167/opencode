@@ -1,0 +1,162 @@
+name: fork-windows
+
+# Fork only: builds and tests the multi-folder project work on Windows. Uses GitHub's standard Windows machines, which
+# are free for public repositories, and keeps only logs and screenshots, for three days.
+on:
+  push:
+    branches: [multi-folder-projects, claude/project-thread-qf0w7y]
+    paths-ignore: ["**/*.md"]
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: tests (${{ matrix.name }})
+    if: github.repository != 'anomalyco/opencode' && !contains(github.event.head_commit.message, '[desktop only]')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: multi-folder
+            run: |
+              (cd packages/core && bun run test test/project.test.ts test/permission.test.ts test/snapshot.test.ts test/snapshot-folders.test.ts test/vcs.test.ts test/vcs-patch.test.ts test/location.test.ts test/location-retain.test.ts test/location-services.test.ts test/session-project-fallback.test.ts test/instructions/builtins.test.ts) || code=1
+              (cd packages/server && bun run test test/vcs.test.ts) || code=1
+              exit ${code:-0}
+          - name: live server
+            run: bun .github/fork-windows/live.ts "$RUNNER_TEMP"
+          - name: core 1 of 3
+            run: cd packages/core && bun run test $(find test -name '*.test.ts' -o -name '*.test.tsx' | sort | awk 'NR%3==0')
+          - name: core 2 of 3
+            run: cd packages/core && bun run test $(find test -name '*.test.ts' -o -name '*.test.tsx' | sort | awk 'NR%3==1')
+          - name: core 3 of 3
+            run: cd packages/core && bun run test $(find test -name '*.test.ts' -o -name '*.test.tsx' | sort | awk 'NR%3==2')
+          - name: server, client, protocol, schema
+            run: GITHUB_ACTIONS=false bun turbo test --concurrency=2 --continue --filter=@opencode/server --filter=@opencode/client --filter=@opencode/protocol --filter=@opencode/schema
+          - name: typecheck
+            run: |
+              for package in schema core server cli client protocol; do
+                echo "== $package"
+                (cd packages/$package && bun typecheck) || code=1
+              done
+              exit ${code:-0}
+          - name: generated clients
+            run: |
+              (cd packages/cli-rs && rustup toolchain install)
+              (cd packages/protocol && bun run generate) && (cd packages/client && bun run generate) || exit 1
+              git status --short
+              git diff --exit-code --stat
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+      - name: Configure git identity
+        run: |
+          git config --global user.email "fork-windows@example.com"
+          git config --global user.name "fork-windows"
+      # The core tests refuse to download it.
+      - name: Install ripgrep
+        if: startsWith(matrix.name, 'core')
+        run: choco install ripgrep -y --no-progress && rg --version
+      - name: ${{ matrix.name }}
+        run: |
+          set +e
+          (
+          ${{ matrix.run }}
+          ) 2>&1 | tee "$RUNNER_TEMP/test.log"
+          exit ${PIPESTATUS[0]}
+        env:
+          OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER: "true"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && matrix.name == 'live server'
+        with:
+          name: live-server-logs
+          path: ${{ runner.temp }}/live-*
+          retention-days: 3
+
+  rust-client:
+    name: rust client check
+    if: github.repository != 'anomalyco/opencode' && !contains(github.event.head_commit.message, '[desktop only]')
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+      - run: cd packages/cli-rs && rustup toolchain install && bun run cargo check --locked --workspace --all-targets
+
+  desktop:
+    name: desktop build
+    if: github.repository != 'anomalyco/opencode' && !contains(github.event.head_commit.message, '[server only]')
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+      - name: Install Rust toolchain
+        working-directory: packages/desktop
+        run: rustup toolchain install
+      - name: Build opencode-desktop.exe
+        working-directory: packages/desktop
+        run: |
+          cargo build --locked --profile dev-fast -p opencode-desktop --no-default-features --features knobs
+          ls -la target/dev-fast/opencode-desktop.exe
+      - name: Render without a window
+        working-directory: packages/desktop
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          target/dev-fast/opencode-desktop.exe --server http://127.0.0.1:9 --scene no-server --snap "$RUNNER_TEMP/logs/no-server.png" 2>&1 | tee "$RUNNER_TEMP/logs/snap.log"
+          test -s "$RUNNER_TEMP/logs/no-server.png"
+      - name: Use the app in a window
+        if: "!cancelled()"
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          bun .github/fork-windows/app.ts packages/desktop/target/dev-fast/opencode-desktop.exe "$RUNNER_TEMP/logs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: desktop-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 3
+          if-no-files-found: ignore
+
+  guardrails:
+    name: desktop guardrails
+    if: github.repository != 'anomalyco/opencode' && !contains(github.event.head_commit.message, '[server only]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+      - run: cd packages/desktop && rustup toolchain install && pwsh scripts/guardrails.ps1

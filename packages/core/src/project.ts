@@ -532,8 +532,8 @@ const layer = Layer.effect(
         const next: AbsolutePath[] = []
         for (const raw of input.folders) {
           const resolved = AbsolutePath.make(yield* fs.resolve(raw))
-          if (sameFolder(resolved, primary) || seen.has(resolved)) continue
-          seen.add(resolved)
+          if (sameFolder(resolved, primary) || seen.has(comparable(resolved))) continue
+          seen.add(comparable(resolved))
           next.push(resolved)
         }
         folders = next

@@ -127,6 +127,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/logs"
           target/dev-fast/opencode-desktop.exe --server http://127.0.0.1:9 --scene no-server --snap "$RUNNER_TEMP/logs/no-server.png" 2>&1 | tee "$RUNNER_TEMP/logs/snap.log"
           test -s "$RUNNER_TEMP/logs/no-server.png"
+      - name: Use the app in a window
+        if: "!cancelled()"
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          bun .github/fork-windows/app.ts packages/desktop/target/dev-fast/opencode-desktop.exe "$RUNNER_TEMP/logs"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -134,3 +140,18 @@ jobs:
           path: ${{ runner.temp }}/logs
           retention-days: 3
           if-no-files-found: ignore
+
+  guardrails:
+    name: desktop guardrails
+    if: github.repository != 'anomalyco/opencode' && !contains(github.event.head_commit.message, '[server only]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+      - run: cd packages/desktop && rustup toolchain install && pwsh scripts/guardrails.ps1

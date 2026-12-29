@@ -43,7 +43,12 @@ jobs:
           - name: server, client, protocol, schema
             run: GITHUB_ACTIONS=false bun turbo test --concurrency=2 --continue --filter=@opencode/server --filter=@opencode/client --filter=@opencode/protocol --filter=@opencode/schema
           - name: typecheck
-            run: GITHUB_ACTIONS=false bun turbo typecheck --concurrency=2 --continue --filter=@opencode/schema --filter=@opencode/core --filter=@opencode/server --filter=@opencode/cli --filter=@opencode/client --filter=@opencode/protocol
+            run: |
+              for package in schema core server cli client protocol; do
+                echo "== $package"
+                (cd packages/$package && bun typecheck) || code=1
+              done
+              exit ${code:-0}
           - name: generated clients
             run: |
               (cd packages/cli-rs && rustup toolchain install)

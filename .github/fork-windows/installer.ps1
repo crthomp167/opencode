@@ -127,13 +127,15 @@ Check 'both apps are open' ((Running $official) -and (Running $ours))
 Screenshot 'both'
 Stop-App $official
 Stop-App $ours
-Check 'our version was not replaced by an update' ((Entry $ours).DisplayVersion -eq $entry.DisplayVersion -and -not (Test-Path "$(Split-Path $ours.Root)\.$(Split-Path -Leaf $ours.Root).*")) (Get-ChildItem $programs -Force | ForEach-Object Name)
+Check 'our version was not replaced by an update' ((Entry $ours).DisplayVersion -eq $entry.DisplayVersion -and -not (Get-ChildItem $programs -Force -Filter ".$(Split-Path -Leaf $ours.Root).*" | Where-Object Name -NotLike '*.install.lock')) (Get-ChildItem $programs -Force | ForEach-Object Name)
 
 Write-Host '== installing ours again, then uninstalling it'
 $before.Files = Files (@($official.Root) + $official.Data)
 Start-Process $Setup -ArgumentList '/S', '--log', "$Logs\setup-again.log" -Wait
 Check 'our setup installs over itself' ((Entry $ours).InstallLocation -eq $entry.InstallLocation)
-Start-Process "$($ours.Root)\opencode-desktop.exe" -ArgumentList '--uninstall', '--quiet', '--delete-data', '--log', "$Logs\uninstall.log" -Wait
+$removal = Start-Process "$($ours.Root)\opencode-desktop.exe" -ArgumentList '--uninstall', '--quiet', '--delete-data', '--log', "$Logs\uninstall.log" -Wait -PassThru
+Write-Host "uninstaller exit code: $($removal.ExitCode)"
+Get-Content "$Logs\uninstall.log" -ErrorAction SilentlyContinue | Write-Host
 Until 'our folder to go' { -not (Test-Path $ours.Root) } 60 | Out-Null
 Check 'uninstalling removes our app, entry, link scheme and settings' (-not (Test-Path $ours.Root) -and -not (Entry $ours) -and -not (Handler $ours) -and -not (Test-Path $ours.Data[0])) (Get-Content "$Logs\uninstall.log" -ErrorAction SilentlyContinue)
 Write-Host "left behind: $(($ours.Data | Where-Object { Test-Path $_ }) -join ', ')"

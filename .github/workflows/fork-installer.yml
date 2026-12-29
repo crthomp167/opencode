@@ -18,6 +18,31 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  regular-uninstaller:
+    if: github.repository != 'anomalyco/opencode'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Uninstall the regular OpenCode, for comparison
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\setup.exe"
+          curl.exe -sSfL --retry 3 -o $setup https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-win-x64.exe
+          $exe = "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\opencode-desktop.exe"
+          foreach ($way in 'plan', 'plain', 'redirected', 'cmd') {
+            Start-Process $setup -ArgumentList '/S' -Wait
+            $log = "$env:RUNNER_TEMP\$way.log"
+            $arguments = @('--uninstall', '--quiet', '--log', $log)
+            if ($way -eq 'plan') { & $exe --uninstall --quiet --plan 2>&1 | Out-String | Write-Host; $code = $LASTEXITCODE }
+            if ($way -eq 'plain') { $code = (Start-Process $exe -ArgumentList $arguments -Wait -PassThru).ExitCode }
+            if ($way -eq 'redirected') { $code = (Start-Process $exe -ArgumentList $arguments -Wait -PassThru -RedirectStandardError "$log.err" -RedirectStandardOutput "$log.out").ExitCode; Get-Content "$log.err", "$log.out" }
+            if ($way -eq 'cmd') { cmd.exe /c "`"$exe`" --uninstall --quiet --log $log"; $code = $LASTEXITCODE }
+            Start-Sleep 15
+            Write-Host "== $way exit $code, still installed: $(Test-Path $exe)"
+            Get-Content $log -ErrorAction SilentlyContinue | Write-Host
+          }
+          exit 0
+
   installer:
     if: github.repository != 'anomalyco/opencode'
     runs-on: windows-2025
@@ -51,7 +76,16 @@ jobs:
           echo "OPENCODE_VERSION=$version" >> "$GITHUB_ENV"
           echo "OPENCODE_RUNE_VERSION=$version" >> "$GITHUB_ENV"
           echo "$version"
+      # The build takes most of an hour, so a push that only changes the test reuses it.
+      - id: key
+        run: echo "packages=$(git rev-parse HEAD:packages)" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/out/*-setup.exe
+          key: fork-installer-${{ steps.key.outputs.packages }}
       - name: Build the bundled server
+        if: steps.built.outputs.cache-hit != 'true'
         working-directory: packages/cli
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,14 +95,23 @@ jobs:
           "$exe" --version
           echo "OPENCODE_RUNE_CLI_BIN=$(cygpath -w "$exe")" >> "$GITHUB_ENV"
       - name: Build the app and its setup
+        if: steps.built.outputs.cache-hit != 'true'
         working-directory: packages/desktop
         run: |
           rustup toolchain install
           sh apps/desktop/scripts/set-crate-version.sh . "$OPENCODE_RUNE_VERSION"
           pwsh apps/installer/scripts/package.ps1 -Out "$RUNNER_TEMP/out" -Profile release-thin -Arch x64 -NoPgo
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/out/*-setup.exe
+          key: fork-installer-${{ steps.key.outputs.packages }}
       - name: Test it beside the regular OpenCode
         timeout-minutes: 20
-        run: pwsh .github/fork-windows/installer.ps1 "$RUNNER_TEMP/out/OpenCode-Rune-$OPENCODE_RUNE_VERSION-windows-x64-setup.exe" "$OPENCODE_RUNE_VERSION" "$RUNNER_TEMP/logs"
+        run: |
+          setup="$(ls "$RUNNER_TEMP"/out/*-setup.exe)"
+          version="$(basename "$setup" | sed 's/^OpenCode-Rune-\(.*\)-windows-x64-setup.exe$/\1/')"
+          pwsh .github/fork-windows/installer.ps1 "$setup" "$version" "$RUNNER_TEMP/logs"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: OpenCode-Multi-Folder-setup-unsigned

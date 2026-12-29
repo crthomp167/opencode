@@ -137,6 +137,40 @@ function waitForRequest(input: Partial<Permission.AssertInput> = {}) {
   })
 }
 
+it.effect("a project's attached folders settle an external directory ask but not a deny", () =>
+  Effect.gen(function* () {
+    yield* setup([{ action: "external_directory", resource: "*", effect: "ask" }])
+    const { db } = yield* Database.Service
+    yield* db
+      .update(ProjectTable)
+      .set({ folders: [AbsolutePath.make("/attached")] })
+      .where(eq(ProjectTable.id, Project.ID.global))
+      .run()
+      .pipe(Effect.orDie)
+    const service = yield* Permission.Service
+    const effect = (action: string, ...resources: string[]) =>
+      service
+        .ask(assertion({ id: Permission.ID.create(), action, resources }))
+        .pipe(Effect.map((result) => result.effect))
+
+    expect(yield* effect("external_directory", "/attached/*")).toBe("allow")
+    expect(yield* effect("external_directory", "/attached/sub/*")).toBe("allow")
+    expect(yield* effect("external_directory", "/attached-other/*")).toBe("ask")
+    expect(yield* effect("external_directory", "/attached/*", "/other/*")).toBe("ask")
+
+    yield* setRules([
+      { action: "*", resource: "*", effect: "ask" },
+      { action: "external_directory", resource: "/attached/secret/*", effect: "deny" },
+    ])
+    expect(yield* effect("external_directory", "/attached/*")).toBe("allow")
+    expect(yield* effect("external_directory", "/attached/secret/*")).toBe("deny")
+    expect(yield* effect("edit", "/attached/file.ts")).toBe("ask")
+
+    yield* setRules([{ action: "external_directory", resource: "*", effect: "deny" }])
+    expect(yield* effect("external_directory", "/attached/*")).toBe("deny")
+  }),
+)
+
 test("Permission.site saves a web URL's site as written, and only the URL itself when its site isn't plain", () => {
   expect(Permission.site("https://opencode.ai/docs/x?y#z")).toEqual(["https://opencode.ai", "https://opencode.ai/*"])
   expect(Permission.site("HTTPS://OpenCode.ai:8443")).toEqual([

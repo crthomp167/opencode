@@ -301,12 +301,16 @@ const layer = Layer.effect(
 
     // A project may span extra folders besides its primary one: every session in the project may read,
     // search and edit them without an external-directory prompt, the same grant ACP sessions get for
-    // their `additionalDirectories`. Leading rules, so the agent's and session's own rules keep precedence.
+    // their `additionalDirectories`. The grant only settles an "ask", so a rule denying a folder still wins.
     const folderPolicy = Effect.fnUntraced(function* (projectID: Project.ID) {
       const folders = yield* projects.folders(projectID).pipe(Effect.orElseSucceed(() => [] as const))
       return folders.flatMap((directory): Permission.Rule[] => {
         const resources = new Set([path.join(directory, "*"), path.join(FSUtil.resolve(directory), "*")])
-        return Array.from(resources, (resource) => ({ action: "external_directory", resource, effect: "allow" as const }))
+        return Array.from(resources, (resource) => ({
+          action: "external_directory",
+          resource,
+          effect: "allow" as const,
+        }))
       })
     })
 
@@ -316,10 +320,9 @@ const layer = Layer.effect(
       const agent = yield* agents.resolve(agentID ?? session.agent)
       return {
         side: !!session.fork && (yield* sessions.sideParent(sessionID)) !== undefined,
-        policy: PermissionPolicy.fromRules(
-          yield* folderPolicy(session.projectID),
-          agent?.permissions ?? missingAgentPermissions,
-          session.permissions ?? [],
+        policy: PermissionPolicy.fallback(
+          PermissionPolicy.fromRules(agent?.permissions ?? missingAgentPermissions, session.permissions ?? []),
+          PermissionPolicy.fromRules(yield* folderPolicy(session.projectID)),
         ),
       }
     })

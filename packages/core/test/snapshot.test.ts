@@ -11,6 +11,7 @@ import { Location } from "@opencode/core/location"
 import { AbsolutePath, RelativePath } from "@opencode/core/schema"
 import { Snapshot } from "@opencode/core/snapshot"
 import { Hash } from "@opencode/util/hash"
+import { location } from "./fixture/location"
 import { withTempDir } from "./fixture/tmpdir"
 import { testEffect } from "./lib/effect"
 
@@ -121,6 +122,48 @@ describe.concurrent("Snapshot", () => {
           expect(yield* capture(plain, data)).toBeDefined()
         }),
       ),
+  )
+  testEffect(Layer.empty).live("refuses to restore for a location outside the project's folder", () =>
+    withTempDir((tmp) =>
+      Effect.gen(function* () {
+        const project = path.join(tmp.path, "project")
+        const other = path.join(tmp.path, "other")
+        yield* Effect.promise(async () => {
+          for (const directory of [project, other]) {
+            await fs.mkdir(directory)
+            await fs.writeFile(path.join(directory, "file.txt"), "one\n")
+            await initGit(directory)
+          }
+        })
+        const within = (directory: string) =>
+          Effect.provide(
+            AppNodeBuilder.build(Snapshot.node, [
+              Location.node.replace(
+                Layer.succeed(
+                  Location.Service,
+                  Location.Service.of(
+                    location(
+                      { directory: AbsolutePath.make(directory) },
+                      {
+                        projectDirectory: AbsolutePath.make(project),
+                        vcs: { type: "git", store: AbsolutePath.make(path.join(project, ".git")) },
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              Global.node.replace(Global.layerWith({ data: tmp.path, config: path.join(tmp.path, "config") })),
+            ]),
+          )
+        const tree = yield* Snapshot.Service.use((snapshot) => snapshot.capture()).pipe(within(project))
+        yield* Effect.promise(() => fs.writeFile(path.join(project, "file.txt"), "later edit\n"))
+        const error = yield* Snapshot.Service.use((snapshot) =>
+          snapshot.restore({ files: new Map([[RelativePath.make("file.txt"), tree!]]) }),
+        ).pipe(within(other), Effect.flip)
+        expect(error).toMatchObject({ operation: "restore", actionable: true })
+        expect(yield* Effect.promise(() => fs.readFile(path.join(project, "file.txt"), "utf8"))).toBe("later edit\n")
+      }),
+    ),
   )
   testEffect(Layer.empty).live("captures and restores Location-scoped changes", () =>
     withTempDir((tmp) =>

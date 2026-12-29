@@ -20,6 +20,8 @@ export class Error extends Schema.TaggedError<Error>()("Snapshot.Error", {
   operation: Schema.Literals(["capture", "files", "diff", "restore"]),
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
+  /** The message is written for the person using the app: it says what they can do. */
+  actionable: Schema.optional(Schema.Boolean),
 }) {}
 
 export interface CompareInput {
@@ -242,6 +244,19 @@ const layer = Layer.effect(
     const restore = Effect.fn("Snapshot.restore")(function* (input: RestoreInput) {
       if (!enabled()) return yield* new Error({ operation: "restore", message: "Snapshots are disabled" })
       const repo = yield* repository.pipe(Effect.mapError((cause) => failure("restore", cause)))
+      // Paths resolve against the project folder, so a session whose own folder is elsewhere, such as one that was
+      // attached to this project after the session ran, would overwrite this folder's files of the same name.
+      yield* scope(repo.worktree).pipe(
+        Effect.mapError(
+          () =>
+            new Error({
+              operation: "restore",
+              message:
+                "Undo was stopped: this session's files are not in the project's main folder. No files were changed.",
+              actionable: true,
+            }),
+        ),
+      )
       yield* git.tree
         .restore({ repository: repo.snapshotRepository, files: yield* plan(repo.worktree, input) })
         .pipe(Effect.mapError((cause) => failure("restore", cause)))

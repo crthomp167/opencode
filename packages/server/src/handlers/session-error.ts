@@ -33,15 +33,14 @@ export function failedMessageDecode(error: Session.MessageDecodeError) {
   )
 }
 
-/** Snapshot repositories are host state clients cannot repair, so surface only a log reference. */
+/** Snapshot repositories are host state clients cannot repair, so surface only a log reference unless the message says what to do. */
 export function failedSnapshot(operation: string, sessionID: Session.ID) {
   return (error: Snapshot.Error) => {
     const ref = `err_${crypto.randomUUID().slice(0, 8)}`
+    const message = error.actionable ? error.message : "Unexpected server error. Check server logs for details."
     return Effect.logError(`failed to ${operation}`, { cause: error }).pipe(
       Effect.annotateLogs({ ref, sessionID }),
-      Effect.andThen(
-        Effect.fail(new UnknownError({ message: "Unexpected server error. Check server logs for details.", ref })),
-      ),
+      Effect.andThen(Effect.fail(new UnknownError({ message, ref }))),
     )
   }
 }

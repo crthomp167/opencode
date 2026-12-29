@@ -16,6 +16,11 @@ use super::updater;
 use super::window::{self, WindowOutcome};
 use super::zip::{Zip, dos_time, stamp};
 
+/// The server's folder name, its own in a side-by-side build (`opencode_kit::local_service`).
+const HOME_NAME: &str = match option_env!("OPENCODE_HOME_NAME") {
+    Some(name) if !name.is_empty() => name,
+    _ => "opencode",
+};
 /// Files older than 24 hours stay out (`EXPORT_WINDOW`).
 const WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
 /// Per-file tail cap (`10 MiB`) so exporting never hangs or bloats.
@@ -75,13 +80,13 @@ pub(super) fn server_log_roots(data_dir: Option<&Path>, home: &str) -> Vec<PathB
     if let Some(xdg) = std::env::var_os("XDG_DATA_HOME")
         && !xdg.is_empty()
     {
-        push(PathBuf::from(xdg).join("opencode").join("log"));
+        push(PathBuf::from(xdg).join(HOME_NAME).join("log"));
     }
     if !home.is_empty() {
-        push(Path::new(home).join(".local").join("share").join("opencode").join("log"));
+        push(Path::new(home).join(".local").join("share").join(HOME_NAME).join("log"));
     }
     if let Some(data) = data_dir {
-        push(data.join("opencode").join("log"));
+        push(data.join(HOME_NAME).join("log"));
     }
     roots
 }

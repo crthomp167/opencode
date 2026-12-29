@@ -21,13 +21,17 @@
 //! never touches another's profile (a `RUNE_DIRS_ROOT` run, apart already, keeps `rune-opencode`
 //! under its root). Stable and beta builds keep `rune-opencode.stable` and `rune-opencode.beta`
 //! (apps of their own beside dev's, as OpenCode Desktop's Dev, Beta and production apps are);
-//! dev keeps `rune-opencode`. The browser engine's folder stays shared.
+//! dev keeps `rune-opencode`. The browser engine's folder stays shared. A build with its own server
+//! home (`OPENCODE_HOME_NAME`) keeps every folder under that name, the browser engine's too, and
+//! imports nothing from OpenCode Desktop.
 
 use std::borrow::Cow;
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
+#[cfg(not(target_arch = "wasm32"))]
+use opencode_kit::local_service::OWN_HOME;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::dirs::AppDirs;
 
@@ -63,6 +67,9 @@ fn release_id() -> &'static str {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn pr_id() -> String {
+    if let Some(name) = OWN_HOME {
+        return name.to_owned();
+    }
     let pr = option_env!("OPENCODE_RUNE_BUNDLE_ID").and_then(|id| {
         id.strip_prefix("ai.opencode.desktop.pr.")
             .or_else(|| id.strip_prefix("anomaly.opencode-rune.pr."))
@@ -162,6 +169,9 @@ pub fn updates() -> Option<PathBuf> { None }
 ///   `perf/launch.bench.ts`, which places its fixture under `config/ai.opencode.desktop`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn official() -> Vec<PathBuf> {
+    if OWN_HOME.is_some() {
+        return Vec::new();
+    }
     let Some(app) = app() else { return Vec::new() };
     let names: &[&str] = if app.is_rooted() || cfg!(debug_assertions) {
         &["ai.opencode.desktop.dev", "ai.opencode.desktop"]
@@ -182,7 +192,11 @@ pub fn official() -> Vec<PathBuf> { Vec::new() }
 /// with every Rune app: beside this app's, so `RUNE_DIRS_ROOT` moves them too.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn engine() -> Option<AppDirs> {
-    Some(app()?.sibling("co.anomaly.opencode"))
+    let app = app()?;
+    Some(match OWN_HOME {
+        Some(name) => app.sibling(&format!("{name}.engines")),
+        None => app.sibling("co.anomaly.opencode"),
+    })
 }
 
 /// The folder the Hex dictation app writes its endpoint file to.

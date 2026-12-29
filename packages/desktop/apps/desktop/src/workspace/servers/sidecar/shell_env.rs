@@ -157,7 +157,7 @@ fn config_dir_with(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| rune::dirs::home_from(&var).map(|home| home.join(".config")))?;
-    Some(base.join("opencode"))
+    Some(base.join(opencode_kit::local_service::HOME_NAME))
 }
 
 #[derive(serde::Deserialize)]

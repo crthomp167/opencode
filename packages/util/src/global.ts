@@ -9,7 +9,10 @@ import { roots } from "#global-roots"
 import { Flock } from "./flock.js"
 import { makeGlobalNode } from "./effect/app-node.js"
 
-const app = "opencode"
+declare const OPENCODE_HOME_NAME: string
+
+// A side-by-side build is compiled with its own name, so it shares no files with the regular opencode.
+const app = typeof OPENCODE_HOME_NAME === "string" ? OPENCODE_HOME_NAME : "opencode"
 const { data, cache, config, state, tmp } = roots(app)
 
 const paths = {

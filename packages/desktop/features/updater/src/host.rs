@@ -242,6 +242,7 @@ enum HostGate {
     Policy(Decision),
     PackageManaged,
     EnvDisabled,
+    OwnBuild,
 }
 
 impl HostGate {
@@ -254,11 +255,16 @@ impl HostGate {
             Self::Policy(decision) => decision_str(decision),
             Self::PackageManaged => "package_managed",
             Self::EnvDisabled => "env_disabled",
+            Self::OwnBuild => "own_build",
         }
     }
 }
 
 fn eval_host_gate(decision: Decision) -> HostGate {
+    // OpenCode's releases would replace a side-by-side build with the regular app.
+    if option_env!("OPENCODE_HOME_NAME").is_some_and(|name| !name.is_empty()) {
+        return HostGate::OwnBuild;
+    }
     if !decision.allowed() || decision == Decision::OptedIn {
         return HostGate::Policy(decision);
     }
@@ -363,6 +369,7 @@ fn log_suppressed_once(gate: HostGate) {
         }
         HostGate::PackageManaged => "package-managed install (Nix)",
         HostGate::EnvDisabled => "disabled via OPENCODE_DISABLE_AUTOUPDATE",
+        HostGate::OwnBuild => "side-by-side build (OPENCODE_HOME_NAME)",
         HostGate::Policy(_) => return,
     };
     if !LOGGED.swap(true, Ordering::Relaxed) {

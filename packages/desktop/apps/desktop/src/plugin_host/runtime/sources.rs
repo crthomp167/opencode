@@ -514,7 +514,7 @@ pub fn scan_roots() -> Vec<(Tier, PathBuf)> {
         }
         if let Some(data) = (env.data_dir)() {
             push(Tier::User, data.join("plugins"));
-            if let Some(parent) = data.parent() {
+            if opencode_kit::local_service::OWN_HOME.is_none() && let Some(parent) = data.parent() {
                 push(Tier::User, parent.join("rune-opencode").join("plugins"));
             }
         }
@@ -523,7 +523,7 @@ pub fn scan_roots() -> Vec<(Tier, PathBuf)> {
         } else {
             let home = (env.home_dir)();
             if !home.is_empty() {
-                push(Tier::User, PathBuf::from(home).join(".config").join("opencode").join("plugins"));
+                push(Tier::User, PathBuf::from(home).join(".config").join(opencode_kit::local_service::HOME_NAME).join("plugins"));
             }
         }
         tiers

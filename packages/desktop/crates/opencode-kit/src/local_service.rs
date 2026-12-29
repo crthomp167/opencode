@@ -64,6 +64,22 @@ pub fn parse_service_json(text: &str) -> Option<LocalService> {
     Some(LocalService { base: format!("http://{host}:{port}"), port, password })
 }
 
+/// The folder name the server keeps its config, data and state under (`packages/util/src/global.ts`).
+/// A side-by-side build sets `OPENCODE_HOME_NAME` for the app and its bundled CLI alike, so neither
+/// reads or writes the regular OpenCode's.
+#[cfg(not(target_arch = "wasm32"))]
+pub const HOME_NAME: &str = match OWN_HOME {
+    Some(name) => name,
+    None => "opencode",
+};
+
+/// [`HOME_NAME`] when this build has its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub const OWN_HOME: Option<&str> = match option_env!("OPENCODE_HOME_NAME") {
+    Some(name) if !name.is_empty() => Some(name),
+    _ => None,
+};
+
 #[cfg(not(target_arch = "wasm32"))]
 const SERVICE_FILE: &str = match option_env!("OPENCODE_RUNE_SERVICE_FILE") {
     Some(name) => name,
@@ -86,9 +102,9 @@ fn candidate_paths(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let home = rune_core::dirs::home_from(&var);
     let xdg = |k: &str, fallback: &[&str]| set(k).or_else(|| Some(fallback.iter().fold(home.clone()?, |p, part| p.join(part))));
     [
-        xdg("XDG_STATE_HOME", &[".local", "state"]).map(|d| d.join("opencode").join(registration_filename(&var))),
+        xdg("XDG_STATE_HOME", &[".local", "state"]).map(|d| d.join(HOME_NAME).join(registration_filename(&var))),
         set("OPENCODE_CONFIG_DIR").map(|d| d.join(SERVICE_FILE)),
-        xdg("XDG_CONFIG_HOME", &[".config"]).map(|d| d.join("opencode").join(SERVICE_FILE)),
+        xdg("XDG_CONFIG_HOME", &[".config"]).map(|d| d.join(HOME_NAME).join(SERVICE_FILE)),
     ]
     .into_iter()
     .flatten()

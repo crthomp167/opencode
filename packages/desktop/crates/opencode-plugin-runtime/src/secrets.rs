@@ -148,7 +148,7 @@ fn entry_service(plugin_id: &str, key: &str) -> Option<String> {
     if !valid_ident(plugin_id, MAX_PLUGIN_ID_LEN) || !valid_ident(key, MAX_KEY_LEN) {
         return None;
     }
-    Some(format!("opencode.plugin.{plugin_id}/{key}"))
+    Some(format!("{}.plugin.{plugin_id}/{key}", opencode_kit::local_service::HOME_NAME))
 }
 
 #[cfg(target_os = "linux")]

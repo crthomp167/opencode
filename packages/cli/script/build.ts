@@ -244,6 +244,13 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
       OPENCODE_CLI_NAME: "'opencode'",
       OPENCODE_CHANNEL: `'${Script.channel}'`,
       OPENCODE_ARTIFACT: `'cli'`,
+      // A side-by-side build keeps its own files and never updates to a regular release.
+      ...(process.env.OPENCODE_HOME_NAME
+        ? {
+            OPENCODE_HOME_NAME: JSON.stringify(process.env.OPENCODE_HOME_NAME),
+            "process.env.OPENCODE_DISABLE_AUTOUPDATE": `"1"`,
+          }
+        : {}),
       ...(highlights ? { OPENCODE_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),
       OPENCODE_LIBC: item.os === "linux" ? `'${item.abi ?? "glibc"}'` : "undefined",
       // FFF_LIBC selects the fff native lib variant: "musl" or "gnu".

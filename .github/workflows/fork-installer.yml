@@ -1,0 +1,85 @@
+name: fork-installer
+
+# Fork only: builds the side-by-side Windows installer (unsigned) and tests it beside the regular OpenCode. Uses
+# GitHub's standard Windows machines, which are free for public repositories. Keeps the logs and, once the test passed, the setup for three days.
+on:
+  push:
+    branches: [claude/project-thread-52o84u]
+    paths-ignore: ["**/*.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  installer:
+    if: github.repository != 'anomalyco/opencode'
+    runs-on: windows-2025
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: "0"
+      # The name the server and the app keep their files under, instead of "opencode".
+      OPENCODE_HOME_NAME: opencode-multi-folder
+      OPENCODE_CHANNEL: multi-folder
+      OPENCODE_RUNE_SERVICE_FILE: service-multi-folder.json
+      OPENCODE_RUNE_BUILD_CHANNEL: local
+      OPENCODE_RUNE_WINDOW_TITLE: OpenCode Multi-Folder
+      OPENCODE_RUNE_BUNDLE_ID: crthomp167.opencode-multi-folder
+      OPENCODE_RUNE_URL_SCHEME: opencode-multi-folder
+      OPENCODE_BROWSER_ENGINE_SOURCE: https://opencode.ai/update/api/latest/browser-engine/opencode
+      OPENCODE_OFFICE_ENGINE_SOURCE: https://opencode.ai/update/api/latest/office-engine/opencode
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+      - name: Choose the version
+        run: |
+          version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' packages/cli/package.json | head -1)-multi-folder.$GITHUB_RUN_NUMBER"
+          echo "OPENCODE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "OPENCODE_RUNE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "$version"
+      - name: Build the bundled server
+        working-directory: packages/cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OPENCODE_TARGET=windows-x64-baseline bun run script/build.ts --skip-web-ui
+          exe="$PWD/dist/cli-windows-x64-baseline/bin/opencode.exe"
+          "$exe" --version
+          echo "OPENCODE_RUNE_CLI_BIN=$(cygpath -w "$exe")" >> "$GITHUB_ENV"
+      - name: Build the app and its setup
+        working-directory: packages/desktop
+        run: |
+          rustup toolchain install
+          sh apps/desktop/scripts/set-crate-version.sh . "$OPENCODE_RUNE_VERSION"
+          pwsh apps/installer/scripts/package.ps1 -Out "$RUNNER_TEMP/out" -Profile release-thin -Arch x64 -NoPgo
+      - name: Test it beside the regular OpenCode
+        timeout-minutes: 20
+        run: pwsh .github/fork-windows/installer.ps1 "$RUNNER_TEMP/out/OpenCode-Rune-$OPENCODE_RUNE_VERSION-windows-x64-setup.exe" "$OPENCODE_RUNE_VERSION" "$RUNNER_TEMP/logs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: OpenCode-Multi-Folder-setup-unsigned
+          path: ${{ runner.temp }}/out/*-setup.exe
+          retention-days: 3
+          compression-level: "0"
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: installer-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 3
+          if-no-files-found: ignore

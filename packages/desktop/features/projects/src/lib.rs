@@ -500,10 +500,10 @@ fn project_exactly_at<'a>(host: &'a dyn ProjectsHost, dir: &str, id: &str) -> Op
     if dir.is_empty() {
         return None;
     }
-    // Prefer an explicit `id` match, then an exact checkout root, and only then a worktree/sandbox
-    // match so a more-recently-active project listing `dir` as a worktree cannot claim a folder
-    // registered as its own project.
-    let exact = |p: &&Project| path::same(path::trim(&p.directory), dir);
+    // Prefer an explicit `id` match, then an exact checkout root or one of the project's folders,
+    // and only then a worktree/sandbox match so a more-recently-active project listing `dir` as a
+    // worktree cannot claim a folder registered as its own project.
+    let exact = |p: &&Project| p.has_folder(dir);
     let worktree = |p: &&Project| host.has_worktree_at(p, dir);
     host.project(id)
         .filter(|p| exact(p) || worktree(p))
@@ -514,10 +514,18 @@ fn project_exactly_at<'a>(host: &'a dyn ProjectsHost, dir: &str, id: &str) -> Op
 fn project_containing<'a>(host: &'a dyn ProjectsHost, dir: &str) -> Option<&'a Project> {
     let dir = clean_dir(dir);
     // `"global"` (often rooted at `/`) never claims subdirectories (`session/model.ts:135`, `workspaces/paths.ts:96`, `opencode#67144`).
+    let depth = |p: &Project| {
+        std::iter::once(&p.directory)
+            .chain(p.folders.iter())
+            .filter(|root| path::contains(root, &dir))
+            .map(|root| root.len())
+            .max()
+            .unwrap_or(0)
+    };
     host.projects()
         .iter()
-        .filter(|p| p.id != "global" && path::contains(&p.directory, &dir))
-        .max_by_key(|p| p.directory.len())
+        .filter(|p| p.id != "global" && (p.has_folder(&dir) || depth(*p) > 0))
+        .max_by_key(|p| depth(*p))
 }
 
 /// Opens the project folder chooser (`⌘O`, "Open project") for the active server — the native OS
@@ -698,6 +706,7 @@ fn ensure_local_project(host: &mut dyn ProjectsHost, dir: &str, preferred_id: Op
         directory: dir.to_owned(),
         active,
         icon: ProjectIcon::default(),
+        folders: Vec::new(),
     });
     id
 }

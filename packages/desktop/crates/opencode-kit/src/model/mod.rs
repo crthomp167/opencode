@@ -72,10 +72,12 @@ pub use crate::quote::{CommentOrigin, DiffSide, FileComment, NoteComment, Prompt
 pub struct Project {
     pub id: String,
     pub name: String,
-    /// The project's root folder.
+    /// The project's root folder (its primary folder).
     pub directory: String,
     pub active: i64,
     pub icon: ProjectIcon,
+    /// Extra folders that belong to this project besides its primary folder.
+    pub folders: Vec<String>,
 }
 
 impl Project {
@@ -90,6 +92,24 @@ impl Project {
         if self.directory.capacity() > self.directory.len() {
             self.directory.shrink_to_fit();
         }
+        self.folders.retain(|f| !f.is_empty());
+        for folder in &mut self.folders {
+            if folder.capacity() > folder.len() {
+                folder.shrink_to_fit();
+            }
+        }
+        if self.folders.capacity() > self.folders.len() {
+            self.folders.shrink_to_fit();
+        }
+    }
+
+    /// Whether `dir` is the project's primary folder or one of its extra folders.
+    pub fn has_folder(&self, dir: &str) -> bool {
+        crate::path::same(crate::path::trim(&self.directory), crate::path::trim(dir))
+            || self
+                .folders
+                .iter()
+                .any(|folder| crate::path::same(crate::path::trim(folder), crate::path::trim(dir)))
     }
 }
 

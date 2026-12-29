@@ -275,6 +275,7 @@ strict_map!('de, WireProjectItem, WireProjectItem(None), |map| {
     let mut raw_name: Option<String> = None;
     let mut start = String::new();
     let mut raw_sandboxes: Option<Vec<String>> = None;
+    let mut raw_folders: Option<Vec<String>> = None;
     let mut time = WireProjectTime::default();
     let mut icon = ProjectIcon::default();
 
@@ -287,6 +288,7 @@ strict_map!('de, WireProjectItem, WireProjectItem(None), |map| {
             "name" => raw_name = map.next_value::<StrictLenientString>()?.0,
             "commands" => start = map.next_value::<WireCommands>()?.start,
             "sandboxes" => raw_sandboxes = map.next_value::<StrictOptSeq<StrictStringItem>>()?.0,
+            "folders" => raw_folders = map.next_value::<StrictOptSeq<StrictStringItem>>()?.0,
             "time" => time = map.next_value::<WireProjectTime>()?,
             "icon" => icon = map.next_value::<WireProjectIcon>()?.0,
             _ => {
@@ -317,8 +319,19 @@ strict_map!('de, WireProjectItem, WireProjectItem(None), |map| {
     }
     let sandboxes = sandboxes.into_vec();
 
+    let mut folders = crate::path::directories::PathDedup::default();
+    if let Some(items) = raw_folders {
+        let dir_trimmed = crate::path::trim(&dir);
+        for f in items {
+            if !f.is_empty() && !crate::path::same(crate::path::trim(&f), dir_trimmed) {
+                folders.insert_owned(f);
+            }
+        }
+    }
+    let folders = folders.into_vec();
+
     let active = time.active.filter(|a| *a >= 0).or(time.updated).unwrap_or(0);
-    let project = Project { id, name, directory: dir, active, icon };
+    let project = Project { id, name, directory: dir, active, icon, folders };
     Ok(WireProjectItem(Some(WireProject { project, has_vcs, is_git, meta, sandboxes })))
 });
 

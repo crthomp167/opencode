@@ -35,6 +35,7 @@ fn build_options_menu(s: &dyn SettingsHost, used: bool, unread: bool, row_menu: 
         .items((!used).then(|| Item::new("add", t!("home.project.add"))))
         .items(row_menu.then(|| Item::new("edit", t!("common.edit"))))
         .items(row_menu.then(|| Item::new("rename", t!("common.rename"))))
+        .item(Item::new("add-folder", "Add folder…"))
         .item(Item::new("reveal", s.reveal_label()))
         .items(used.then(|| Item::new("clear", t!("sidebar.project.clearNotifications")).enabled(unread)));
     if used {
@@ -59,6 +60,11 @@ fn handle_option_pick(s: &mut dyn SettingsHost, picked: Option<&str>, dir: &str,
             let end = st.rename.text.len();
             st.rename.set_selection(0, end);
             st.rename.focused = true;
+        }
+        Some("add-folder") => {
+            tx.instant();
+            let project_id = project_by_id(s, id).map(|p| p.id.clone()).unwrap_or_else(|| id.to_owned());
+            s.pick_project_folder(&project_id, tx);
         }
         Some("reveal") => {
             if let Err(e) = s.reveal_path(dir) {

@@ -179,6 +179,10 @@ pub trait ProjectsHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
     fn open_settings_project(&mut self, dir: &str, tx: &mut Tx) {
         let _ = (dir, tx);
     }
+    /// Replaces project `id`'s extra folders on `server` (Settings › Project › Folders).
+    fn set_project_folders(&mut self, server: &ServerKey, id: &str, folders: Vec<String>, tx: &mut Tx) {
+        let _ = (server, id, folders, tx);
+    }
 
     // --- Multi-server runtime & health ---
 

@@ -6,6 +6,7 @@
 //! startup script; a save that fails says so under its field with Retry.
 
 mod avatar;
+mod folders;
 mod menu;
 #[cfg(target_arch = "wasm32")]
 pub mod split_bridge;
@@ -107,6 +108,7 @@ pub enum Field {
     Name,
     Icon,
     Startup,
+    Folders,
 }
 
 /// What the page holds for the project it shows.
@@ -264,6 +266,7 @@ struct ProjectPageSlots {
     server_link: Option<El>,
     options: El,
     name_field: El,
+    folders: El,
     icon_btn: El,
     color_picker: Option<El>,
     auto_accept: El,
@@ -280,6 +283,7 @@ fn build_project_page(s: &dyn SettingsHost, p: &Pal, x: &Project, slots: Project
         .child(slots.options);
     let mut rows = vec![
         ("settings-project-name", setting_op(p, "settings-project-name", t!("project.settings.name.title"), t!("project.settings.name.description"), slots.name_field)),
+        ("settings-project-folders", slots.folders),
         ("settings-project-icon", setting_op(p, "settings-project-icon", t!("dialog.project.edit.icon"), t!("project.settings.icon.description"), slots.icon_btn)),
     ];
     if let Some(colors) = slots.color_picker {
@@ -374,6 +378,7 @@ fn general<H: ProjectHost>(s: &H, p: &Pal, x: &Project) -> El {
             server_link,
             options: <H as ProjectHost>::options_btn(s, p, x, "settings-project-options", 28.0),
             name_field,
+            folders: folders::section::<H>(p, x),
             icon_btn: avatar::icon_button::<H>(host, p, x),
             color_picker: x.icon.override_url.is_empty().then(|| avatar::colors::<H>(p, x)),
             auto_accept: auto_accept(s, host, p, x),
@@ -637,6 +642,8 @@ fn save(s: &mut dyn SettingsHost, field: Field, _tx: &mut Tx) {
         }
         Field::Startup => json!({ "commands": { "start": st.startup.text } }),
         Field::Icon => avatar::icon_patch(&x.icon.color, &x.icon.override_url),
+        // Folders are saved immediately from the section's own buttons, never through `save`.
+        Field::Folders => return,
     };
     patch(s, server, &x.id, field, body);
 }

@@ -166,6 +166,8 @@ export interface Interface {
   readonly update: (input: UpdateInput) => Effect.Effect<Info, NotFoundError>
   /** Records Project activity for recency ordering, at most once per minute per Project. */
   readonly activate: (projectID: ID, options?: ActivateOptions) => Effect.Effect<void>
+  /** Extra folders that belong to Project `projectID` besides its canonical folder. */
+  readonly folders: (projectID: ID) => Effect.Effect<ReadonlyArray<AbsolutePath>>
   /** Resolves the owning Project, persisting it unless `persist` is false. */
   readonly resolve: (input: AbsolutePath, options?: ResolveOptions) => Effect.Effect<Resolved>
   /** Archives Projects whose known directories are all gone; resolving a Project unarchives it. */
@@ -197,6 +199,7 @@ function fromRow(row: typeof ProjectTable.$inferSelect): Info {
       archived: row.time_archived ?? undefined,
     },
     sandboxes: row.sandboxes,
+    folders: row.folders,
   }
 }
 
@@ -501,7 +504,34 @@ const layer = Layer.effect(
       return rows.map(fromRow)
     })
 
+    const sameFolder = (left: string, right: string) =>
+      process.platform === "win32" || process.platform === "darwin"
+        ? left.toLowerCase() === right.toLowerCase()
+        : left === right
+
     const update = Effect.fn("Project.update")(function* (input: UpdateInput) {
+      const existing = yield* db
+        .select({ worktree: ProjectTable.worktree })
+        .from(ProjectTable)
+        .where(and(visibleProject, eq(ProjectTable.id, input.projectID)))
+        .get()
+        .pipe(Effect.orDie)
+      if (!existing) return yield* new NotFoundError({ projectID: input.projectID })
+      let folders: AbsolutePath[] | undefined
+      if (input.folders !== undefined) {
+        const primary = AbsolutePath.make(
+          yield* fs.resolve(input.canonical ?? existing.worktree).pipe(Effect.catch(() => fs.resolve(existing.worktree))),
+        )
+        const seen = new Set<string>()
+        const next: AbsolutePath[] = []
+        for (const raw of input.folders) {
+          const resolved = AbsolutePath.make(yield* fs.resolve(raw))
+          if (sameFolder(resolved, primary) || seen.has(resolved)) continue
+          seen.add(resolved)
+          next.push(resolved)
+        }
+        folders = next
+      }
       const row = yield* db
         .update(ProjectTable)
         .set({
@@ -515,6 +545,7 @@ const layer = Layer.effect(
               : input.commands.start
                 ? { start: input.commands.start }
                 : null,
+          folders,
           time_updated: Date.now(),
         })
         .where(and(visibleProject, eq(ProjectTable.id, input.projectID)))
@@ -525,6 +556,16 @@ const layer = Layer.effect(
       const project = fromRow(row)
       yield* bus.publish(ProjectSchema.Event.Updated, project)
       return project
+    })
+
+    const folders = Effect.fn("Project.folders")(function* (projectID: ID) {
+      const row = yield* db
+        .select({ folders: ProjectTable.folders })
+        .from(ProjectTable)
+        .where(eq(ProjectTable.id, projectID))
+        .get()
+        .pipe(Effect.orDie)
+      return row?.folders ?? []
     })
 
     const activated = new Map<ID, number>()
@@ -822,6 +863,23 @@ const layer = Layer.effect(
         if (options?.persist !== false) yield* upsertProject(db, project).pipe(Effect.orDie)
         return project
       }
+      // A folder attached to a project belongs to it, whatever repository (if any) lives there:
+      // its Location is the project's root while its identity stays the project's.
+      const attached = yield* db
+        .select({ id: ProjectTable.id, worktree: ProjectTable.worktree, vcs: ProjectTable.vcs, folders: ProjectTable.folders })
+        .from(ProjectTable)
+        .where(and(ne(ProjectTable.id, ID.global), isNull(ProjectTable.time_archived)))
+        .all()
+        .pipe(Effect.orDie)
+      const owner = attached.find((row) => row.folders.some((folder) => sameFolder(folder, directory)))
+      if (owner) {
+        return {
+          id: owner.id,
+          directory: owner.worktree,
+          canonical: owner.worktree,
+          ...(owner.vcs ? { vcs: { type: owner.vcs, store: owner.worktree } } : {}),
+        } satisfies Resolved
+      }
       const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
         Effect.map((matches) => matches[0]),
         Effect.orElseSucceed(() => undefined),
@@ -901,7 +959,7 @@ const layer = Layer.effect(
       )
     })
 
-    return Service.of({ list, update, activate, resolve, sweep })
+    return Service.of({ list, update, activate, folders, resolve, sweep })
   }),
 )
 

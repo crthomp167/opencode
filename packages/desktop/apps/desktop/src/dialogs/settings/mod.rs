@@ -189,6 +189,10 @@ impl SettingsHost for App {
         crate::projects::open_project_dialog_in_settings(self, tx);
     }
 
+    fn pick_project_folder(&mut self, project_id: &str, tx: &mut Tx) {
+        crate::projects::pick_project_folder(self, project_id, tx);
+    }
+
     fn server_directory(&self) -> Option<&str> {
         crate::start_location::server_directory(self)
     }

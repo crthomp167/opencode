@@ -48,6 +48,7 @@ pub struct DecodedProject {
     pub(crate) name: Option<String>,
     pub(crate) start: Option<String>,
     pub(crate) sandboxes: Vec<String>,
+    pub(crate) folders: Vec<String>,
     pub(crate) active: i64,
     pub(crate) icon: ProjectIcon,
 }
@@ -147,7 +148,8 @@ fn dedup_sandboxes(mut sandboxes: Vec<String>, directory: &str) -> Vec<String> {
 pub fn materialize_projects(decoded: Vec<DecodedProject>) -> Vec<Project> {
     let mut out = Vec::with_capacity(decoded.len());
     for item in decoded {
-        let DecodedProject { id, dir, vcs, name, start, sandboxes, active, icon } = item;
+        let DecodedProject { id, dir, vcs, name, start, sandboxes, folders, active, icon } = item;
+        let folders = dedup_sandboxes(folders, &dir);
         let project = if id.is_empty() {
             let has_vcs = vcs.as_deref().is_some_and(|v| !v.is_empty());
             opencode_kit::project::record_directory_vcs(&dir, has_vcs);
@@ -160,7 +162,7 @@ pub fn materialize_projects(decoded: Vec<DecodedProject>) -> Vec<Project> {
                 .filter(|n| !n.is_empty())
                 .unwrap_or(fallback)
                 .to_owned();
-            Project { id, name, directory: dir, active, icon }
+            Project { id, name, directory: dir, active, icon, folders }
         } else {
             // Sync `opencode-kit`'s private per-project VCS/git/meta stores through
             // `parse_project` using only the minimal identity fields (skipping `icon`,
@@ -184,6 +186,7 @@ pub fn materialize_projects(decoded: Vec<DecodedProject>) -> Vec<Project> {
             };
             project.active = active;
             project.icon = icon;
+            project.folders = folders;
             project
         };
         if !sandboxes.is_empty() {

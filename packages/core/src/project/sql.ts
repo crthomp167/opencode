@@ -1,5 +1,5 @@
 import type { EffectDrizzleSqlite } from "../database/drizzle.js"
-import { isNotNull, isNull, ne, notLike, or } from "drizzle-orm"
+import { isNotNull, isNull, ne, notLike, or, sql } from "drizzle-orm"
 import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core"
 import { absoluteArrayColumn, absoluteColumn } from "../database/path.js"
 import { Timestamps } from "../database/schema.sql.js"
@@ -25,6 +25,8 @@ export const ProjectTable = sqliteTable("project", {
     .$defaultFn(() => Date.now()),
   time_archived: integer(),
   sandboxes: absoluteArrayColumn().notNull(),
+  /** Extra folders that belong to this project besides `worktree` (the primary folder). */
+  folders: absoluteArrayColumn().notNull().default(sql`'[]'`),
   commands: text({ mode: "json" }).$type<{ start?: string }>(),
 })
 

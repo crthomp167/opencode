@@ -1,6 +1,7 @@
 export * as Permission from "./permission.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
+import { FSUtil } from "@opencode/util/fs-util"
 import { isRecord } from "@opencode/util/record"
 import path from "node:path"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
@@ -25,6 +26,7 @@ import { SessionSide } from "./session/side.js"
 import { PermissionPolicy } from "./permission/policy.js"
 import { PermissionSaved } from "./permission/saved.js"
 import { PluginHooks } from "./plugin/hooks.js"
+import { Project } from "./project.js"
 
 export * as Policy from "./permission/policy.js"
 const PermissionEffect = Permission.Effect
@@ -227,6 +229,7 @@ const layer = Layer.effect(
     const currentWorkingDirectory = yield* Environment.workingDirectoryResolver
     const agents = yield* Agent.Service
     const sessions = yield* SessionStore.Service
+    const projects = yield* Project.Service
     const saved = yield* PermissionSaved.Service
     const hooks = yield* PluginHooks.Service
     const options = yield* evaluateOptions
@@ -296,13 +299,28 @@ const layer = Layer.effect(
       )
     })
 
+    // A project may span extra folders besides its primary one: every session in the project may read,
+    // search and edit them without an external-directory prompt, the same grant ACP sessions get for
+    // their `additionalDirectories`. Leading rules, so the agent's and session's own rules keep precedence.
+    const folderPolicy = Effect.fnUntraced(function* (projectID: Project.ID) {
+      const folders = yield* projects.folders(projectID).pipe(Effect.orElseSucceed(() => [] as const))
+      return folders.flatMap((directory): Permission.Rule[] => {
+        const resources = new Set([path.join(directory, "*"), path.join(FSUtil.resolve(directory), "*")])
+        return Array.from(resources, (resource) => ({ action: "external_directory", resource, effect: "allow" as const }))
+      })
+    })
+
     const configured = Effect.fnUntraced(function* (sessionID: SessionSchema.ID, agentID?: Agent.ID) {
       const session = yield* sessions.get(sessionID)
       if (!session) return yield* new SessionErrors.NotFoundError({ sessionID })
       const agent = yield* agents.resolve(agentID ?? session.agent)
       return {
         side: !!session.fork && (yield* sessions.sideParent(sessionID)) !== undefined,
-        policy: PermissionPolicy.fromRules(agent?.permissions ?? missingAgentPermissions, session.permissions ?? []),
+        policy: PermissionPolicy.fromRules(
+          yield* folderPolicy(session.projectID),
+          agent?.permissions ?? missingAgentPermissions,
+          session.permissions ?? [],
+        ),
       }
     })
 
@@ -615,6 +633,7 @@ export const node = makeLocationNode({
     Location.node,
     Machines.node,
     Agent.node,
+    Project.node,
     SessionStore.node,
     PermissionSaved.node,
     PluginHooks.node,

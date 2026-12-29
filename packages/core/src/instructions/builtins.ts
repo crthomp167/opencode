@@ -4,6 +4,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 import { Global } from "@opencode/util/global"
 import { Location } from "../location.js"
+import { Project } from "../project.js"
 import { Instructions } from "./index.js"
 
 /** A session's working directory as the model writes it, when one is set. */
@@ -26,10 +27,16 @@ const layer = Layer.effect(
   Effect.gen(function* () {
     const global = yield* Global.Service
     const location = yield* Location.Service
+    const project = yield* Project.Service
     return Service.of({
       load: (input) =>
-        Effect.succeed(
-          Instructions.combine([
+        Effect.gen(function* () {
+          // The project's extra folders are part of every session's environment, so the model knows
+          // it can reach across them without being told each time.
+          const folders = yield* project
+            .folders(location.project.id)
+            .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>))
+          return Instructions.combine([
             Instructions.make({
               key: Instructions.Key.make("core/date"),
               codec: Schema.toCodecJson(Schema.String),
@@ -43,12 +50,16 @@ const layer = Layer.effect(
               key: Instructions.Key.make("core/environment"),
               codec: Schema.toCodecJson(Schema.String),
               read: Effect.sync(() =>
-                environment(input?.cwd, {
-                  directory: location.directory,
-                  projectDirectory: location.project.directory,
-                  git: location.vcs?.type === "git" ? "yes" : "no",
-                  platform: process.platform,
-                }),
+                environment(
+                  input?.cwd,
+                  {
+                    directory: location.directory,
+                    projectDirectory: location.project.directory,
+                    git: location.vcs?.type === "git" ? "yes" : "no",
+                    platform: process.platform,
+                  },
+                  folders,
+                ),
               ),
               render: {
                 initial: (environment) =>
@@ -68,8 +79,8 @@ const layer = Layer.effect(
                   `The server temporary directory ${path} no longer applies while running on another machine.`,
               },
             }),
-          ]),
-        ),
+          ])
+        }),
     })
   }),
 )
@@ -86,11 +97,19 @@ function environment(
     readonly git: string
     readonly platform: string
   },
+  folders: ReadonlyArray<string> = [],
 ) {
+  const extra = folders.length
+    ? [
+        "  Project folders (part of this same project; read, search, and edit them directly by absolute path):",
+        ...folders.map((folder) => `    - ${folder}`),
+      ]
+    : []
   if (!cwd || (cwd.machine === undefined && cwd.path === local.directory))
     return box([
       `  Working directory: ${local.directory}`,
       `  Workspace root folder: ${local.projectDirectory}`,
+      ...extra,
       `  Is directory a git repo: ${local.git}`,
       `  Platform: ${local.platform}`,
     ])
@@ -100,7 +119,7 @@ function environment(
       `  Machine: ${cwd.machine}`,
       `  Commands and relative paths run on ${cwd.machine}, not on this server.`,
     ])
-  return box([`  Working directory: ${cwd.path}`, `  Platform: ${local.platform}`])
+  return box([`  Working directory: ${cwd.path}`, ...extra, `  Platform: ${local.platform}`])
 }
 
 const box = (lines: ReadonlyArray<string>) => ["<env>", ...lines, "</env>"].join("\n")
@@ -108,4 +127,4 @@ const box = (lines: ReadonlyArray<string>) => ["<env>", ...lines, "</env>"].join
 const preferTemporary = (path: string) =>
   `Prefer ${path} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`
 
-export const node = makeLocationNode({ service: Service, layer, deps: [Global.node, Location.node] })
+export const node = makeLocationNode({ service: Service, layer, deps: [Global.node, Location.node, Project.node] })

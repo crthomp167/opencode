@@ -236,6 +236,7 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`time_active\` integer DEFAULT 0 NOT NULL,
           \`time_archived\` integer,
           \`sandboxes\` text NOT NULL,
+          \`folders\` text DEFAULT '[]' NOT NULL,
           \`commands\` text
         );
       `)

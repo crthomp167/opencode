@@ -316,6 +316,9 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     }
     fn clear_project_notifications(&mut self, _project: &Project, _tx: &mut Tx) {}
     fn open_project_dialog(&mut self, _tx: &mut Tx) {}
+    /// Opens the folder picker to add another folder to project `project_id` (Settings › Project ›
+    /// Folders › Add folder); the picked folder is patched onto the project's `folders`.
+    fn pick_project_folder(&mut self, _project_id: &str, _tx: &mut Tx) {}
     fn project_badge(&self, p: &Pal, _project: Option<&Project>, _label: &str) -> El {
         icon(&ic::FOLDER, 16.0).color(p.icon_muted)
     }

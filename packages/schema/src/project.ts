@@ -37,6 +37,9 @@ export const Time = Schema.Struct({
 }).annotate({ identifier: "Project.Time" })
 export interface Time extends Schema.Schema.Type<typeof Time> {}
 
+/** Most additional folders one project may span. */
+export const MaxFolders = 32
+
 export const Info = Schema.Struct({
   id: ID,
   canonical: AbsolutePath,
@@ -46,6 +49,8 @@ export const Info = Schema.Struct({
   commands: optional(Commands),
   time: Time,
   sandboxes: Schema.Array(Schema.String),
+  /** Extra folders that belong to this project besides its canonical folder. */
+  folders: optional(Schema.Array(AbsolutePath)),
 }).annotate({ identifier: "Project" })
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 
@@ -55,6 +60,8 @@ export const UpdateInput = Schema.Struct({
   name: optional(Schema.String),
   icon: optional(Icon),
   commands: optional(Commands),
+  /** Replaces the project's extra folders when present. */
+  folders: optional(Schema.Array(AbsolutePath).check(Schema.isMaxLength(MaxFolders))),
 }).annotate({ identifier: "Project.UpdateInput" })
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 

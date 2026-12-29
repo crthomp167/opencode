@@ -236,6 +236,7 @@ pub(super) fn parse_projects_stream(raw: &str) -> Vec<DecodedProject> {
                     let mut name = None;
                     let mut start = None;
                     let mut sandboxes = Vec::new();
+                    let mut folders = Vec::new();
                     let mut time = WireTime::default();
                     let mut icon = ProjectIcon::default();
                     while let Some(KeyStr(key)) = map.next_key::<KeyStr<'de>>()? {
@@ -247,6 +248,7 @@ pub(super) fn parse_projects_stream(raw: &str) -> Vec<DecodedProject> {
                             "name" => name = map.next_value::<StrictLenientStr<'de>>()?.into_string(),
                             "commands" => start = map.next_value::<WireCommands>()?.0,
                             "sandboxes" => sandboxes = map.next_value::<WireSandboxes>()?.0,
+                            "folders" => folders = map.next_value::<WireSandboxes>()?.0,
                             "time" => time = map.next_value::<WireTime>()?,
                             "icon" => icon = map.next_value::<WireIcon>()?.0,
                             _ => {
@@ -267,6 +269,7 @@ pub(super) fn parse_projects_stream(raw: &str) -> Vec<DecodedProject> {
                         name,
                         start,
                         sandboxes,
+                        folders,
                         active,
                         icon,
                     })))

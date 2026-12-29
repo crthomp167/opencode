@@ -80,6 +80,24 @@ pub fn open_project_dialog_in_settings(s: &mut App, tx: &mut Tx) {
     split::open_project_dialog(s, true, tx);
 }
 
+/// Opens the folder picker to add another folder to project `project_id` (Settings › Project ›
+/// Folders › Add folder); the chosen folder is patched onto the project's `folders` through
+/// Settings' job runner, and the `project.updated` event / patch reply refresh the project list.
+pub(crate) fn pick_project_folder(s: &mut App, project_id: &str, tx: &mut Tx) {
+    let server = ProjectsHost::active_server(s);
+    let target_server = server.clone();
+    let pick_id = project_id.to_owned();
+    remote_picker::pick_with(s, &server, "Add project folder".to_owned(), tx, move |h, dir, tx| {
+        let Some(project) = h.projects().iter().find(|p| p.id == pick_id).cloned() else { return };
+        if project.has_folder(&dir) {
+            return;
+        }
+        let mut folders = project.folders.clone();
+        folders.push(dir);
+        h.set_project_folders(&target_server, &pick_id, folders, tx);
+    });
+}
+
 pub(crate) static REMOTE_PICKER: Slot<remote_picker::Picker> = Slot::new();
 pub(crate) static HOME_STATE: Slot<home::Home> = Slot::new();
 
@@ -302,6 +320,19 @@ impl ProjectsHost for App {
 
     fn open_settings_project(&mut self, dir: &str, tx: &mut Tx) {
         split::open_settings_project(self, dir, tx);
+    }
+
+    fn set_project_folders(&mut self, server: &ServerKey, id: &str, folders: Vec<String>, _tx: &mut Tx) {
+        let request = crate::settings::SettingsRequest::PatchProject {
+            server: server.clone(),
+            id: id.to_owned(),
+            field: crate::settings::pages::project::Field::Folders,
+            body: serde_json::json!({ "folders": folders }),
+        };
+        <App as crate::settings::SettingsHost>::spawn_job(
+            self,
+            crate::settings::SettingsJob::ForServer { server: server.clone(), request },
+        );
     }
 
     fn open_draft_in(&mut self, server: &ServerKey, directory: &str, tx: &mut Tx) {

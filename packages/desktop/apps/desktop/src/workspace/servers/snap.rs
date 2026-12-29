@@ -38,9 +38,14 @@ pub(super) struct Snap {
 }
 
 fn same_project(a: &Project, b: &Project) -> bool {
-    let Project { id: a_id, name: a_name, directory: a_dir, active: a_active, icon: a_icon } = a;
-    let Project { id: b_id, name: b_name, directory: b_dir, active: b_active, icon: b_icon } = b;
-    a_id == b_id && a_name == b_name && a_dir == b_dir && a_active == b_active && a_icon == b_icon
+    let Project { id: a_id, name: a_name, directory: a_dir, active: a_active, icon: a_icon, folders: a_folders } = a;
+    let Project { id: b_id, name: b_name, directory: b_dir, active: b_active, icon: b_icon, folders: b_folders } = b;
+    a_id == b_id
+        && a_name == b_name
+        && a_dir == b_dir
+        && a_active == b_active
+        && a_icon == b_icon
+        && a_folders == b_folders
 }
 
 impl PartialEq for Snap {
@@ -289,7 +294,7 @@ fn hash_snap_entry(server: &ServerKey, id: &str, snap: &Snap) -> u64 {
     )
         .hash(&mut h);
     if let Some(p) = &snap.project {
-        let Project { id, name, directory, active, icon } = p.as_ref();
+        let Project { id, name, directory, active, icon, folders } = p.as_ref();
         (
             true,
             id.as_str(),
@@ -299,8 +304,12 @@ fn hash_snap_entry(server: &ServerKey, id: &str, snap: &Snap) -> u64 {
             icon.url.as_str(),
             icon.override_url.as_str(),
             icon.color.as_str(),
+            folders.len(),
         )
             .hash(&mut h);
+        for folder in folders {
+            folder.as_str().hash(&mut h);
+        }
     } else {
         false.hash(&mut h);
     }

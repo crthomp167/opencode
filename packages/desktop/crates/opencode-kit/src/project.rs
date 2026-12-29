@@ -571,6 +571,17 @@ pub fn parse_project(p: &Value) -> Option<Project> {
             set_project_sandboxes(&id, sandboxes);
         }
     }
+    let mut folder_dedup = crate::path::directories::PathDedup::default();
+    if let Some(items) = p["folders"].as_array() {
+        let dir_trimmed = crate::path::trim(&dir);
+        for f in items.iter().filter_map(Value::as_str).filter(|f| !f.is_empty()) {
+            let st = crate::path::trim(f);
+            if !crate::path::same(st, dir_trimmed) {
+                folder_dedup.insert_with(st, || f.to_owned());
+            }
+        }
+    }
+    let folders = folder_dedup.into_vec();
     Some(Project {
         id,
         name,
@@ -582,6 +593,7 @@ pub fn parse_project(p: &Value) -> Option<Project> {
             .or_else(|| opt_int_of(&p["time"]["updated"]))
             .unwrap_or(0),
         icon: ProjectIcon::parse(&p["icon"]),
+        folders,
     })
 }
 

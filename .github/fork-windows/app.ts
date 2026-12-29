@@ -316,8 +316,11 @@ $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $image = New-Object System.Drawing.Bitmap $screen.Width,$screen.Height
 [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
 $image.Save($picture)
-[Dialog]::Accept($dialog)
-for ($i = 0; $i -lt 40; $i++) { if ([Dialog]::Find($title) -eq [IntPtr]::Zero) { exit 0 }; Start-Sleep -Milliseconds 250 }
+# A typed path first takes the dialog into that folder; Select Folder then chooses it.
+for ($press = 0; $press -lt 3; $press++) {
+  [Dialog]::Accept($dialog)
+  for ($i = 0; $i -lt 12; $i++) { Start-Sleep -Milliseconds 250; if ([Dialog]::Find($title) -eq [IntPtr]::Zero) { exit 0 } }
+}
 Write-Output "the dialog stayed open; open windows: $([Dialog]::All())"; exit 1
 `,
     title,

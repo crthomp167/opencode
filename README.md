@@ -1,3 +1,6 @@
+> [!NOTE]
+> **This is a personal fork of [OpenCode](https://github.com/anomalyco/opencode).** It is not built by the OpenCode team and is not affiliated with them. It lets one project span several folders. To build it as a Windows app that installs beside the regular OpenCode, see [Build the Windows installer](WINDOWS-INSTALLER.md). The rest of this page is the original README, and its downloads are the regular OpenCode.
+
 <p align="center">
   <a href="https://opencode.ai">
     <picture>
